@@ -12,7 +12,7 @@
 
 ![四种粒子动画并排演示，依次为工作、思考、写代码和测试](docs/media/states.gif)
 
-[静态效果图](docs/media/states.png) · [交给 Codex 安装](#交给-codex-安装) · [手动安装](#手动安装) · [硬件适配](docs/hardware.md) · [采集器](docs/collector.md) · [恢复备份](docs/install.md#恢复备份)
+[静态效果图](docs/media/states.png) · [交给 Codex 安装](#交给-codex-安装) · [离线演示](#没有棱镜也能试) · [手动安装](#手动安装) · [硬件适配](docs/hardware.md) · [采集器](docs/collector.md) · [恢复备份](docs/install.md#恢复备份)
 
 </div>
 
@@ -29,7 +29,13 @@
 
 Codex 会根据 [安装指引](AGENTS.md) 操作。仅打开网页不会访问 USB。安装时需要核对屏幕和引脚，刷写前会显示目标设备并要求确认。
 
-**还没有棱镜？** [下载源码](https://github.com/guokaixin137-droid/codex-prism/archive/refs/heads/main.zip) 并解压，双击 `demo.html`。可切换 11 种演示画面、拖动模拟倾斜、暂停看细节。演示使用虚构数据，无需登录、Python 或开发板。
+## 没有棱镜也能试
+
+**[下载单文件演示](https://github.com/guokaixin137-droid/codex-prism/releases/latest/download/Codex-Prism-Demo.html)**，用浏览器打开即可。也可以[下载源码](https://github.com/guokaixin137-droid/codex-prism/archive/refs/heads/main.zip) 并解压，双击 `demo.html`。可切换 11 种演示画面、拖动模拟倾斜、暂停看细节。演示使用虚构数据，无需登录、Python 或开发板。
+
+![浏览器离线演示，棱镜中的 Thinking 由三条相互交错的粒子轨道组成](docs/media/preview.png)
+
+*截图来自离线演示。实物的亮度、反射和观看角度取决于你的屏幕与棱镜。*
 
 ## 一敲一页，停在你选的地方
 
@@ -100,6 +106,8 @@ flowchart LR
 - [固件绘制](CodexPrism/PrismArt.h) 和 [浏览器粒子场景](prism_scene.js) 分别负责实物和预览。
 - [本地桥接](prism_bridge.py) 和 [板端帧解析](CodexPrism/StatusFrame.h) 是自定义数据源的入口。
 - 运行一次 `python3 install.py preview` 安装依赖后，可使用 Node.js 22 和 C++11 编译器执行 `sh tools/check.sh`。测试以合成日志和内存画面运行，不刷写开发板。
+
+如需打包单文件演示，可在项目根目录运行 `python3 tools/package_demo.py > Codex-Prism-Demo.html`。
 
 欢迎提交硬件配置和适配经验。请说明芯片、屏幕、引脚、传感器和验证情况，提交前移除真实聊天、用量、序列号与备份。
 
