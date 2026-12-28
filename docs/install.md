@@ -1,5 +1,7 @@
 # 从预览到安装
 
+**简体中文** · [English](install.en.md)
+
 [项目首页](../README.md) · [核对接线](hardware.md) · [本地采集器](collector.md)
 
 ## 在电脑上试用
@@ -67,6 +69,10 @@ python3 install.py restore ~/.codex-prism/backups/prism-YYYYMMDD-HHMMSS-ffffff.b
 安装器会核对原设备指纹、文件长度和摘要。输入 `RESTORE` 后，先另存当前整板备份，再用指定备份覆盖全部闪存并逐字节回读。恢复其他固件后，Codex 采集器可能不再适用。
 
 ## 常见问题
+
+![从左到右依次为 USB WAIT、NO DATA、周额度 STALE、Token 正在 SYNCING](media/diagnostics.png)
+
+从左到右，`USB WAIT` 表示尚未收到有效的同步帧或连接已超时，`NO DATA` 表示该页的数据不可用，`STALE` 表示仍在显示上次记录，`SYNCING` 表示用量正在加载。缺失数值显示为横线，与实际用量为零不同。
 
 | 现象 | 排查方法 |
 | --- | --- |

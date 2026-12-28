@@ -34,7 +34,7 @@ function readout(frame){
   return [frame.labels[0],text,...frame.labels.slice(1)];
 }
 
-function preview(){
+function preview(demoLocale){
   const labels=[],requests=[],timers=new Map(),elements={},listeners={};
   const particles=[],words=[];
   let clock=100,raf,id=0,sprites=0,target;
@@ -96,6 +96,15 @@ function preview(){
     clearTimeout(key){timers.delete(key)}
   });
   vm.runInContext(script('prism_scene.js'),env);
+  if(demoLocale){
+    env.navigator={language:demoLocale};
+    env.document.documentElement={};
+    env.document.querySelector=selector=>selector==='canvas'?canvas:(elements[selector]??=element());
+    const scripts=[...script('demo.html').matchAll(/<script>([\s\S]+?)<\/script>/g)];
+    assert.equal(scripts.length,1);
+    vm.runInContext(scripts[0][1],env);
+    return {elements,labels,requests,root:env.document.documentElement};
+  }
   vm.runInContext(script('prism_live.js'),env);
   async function respond(data,route='chats'){
     const request=requests.shift();
@@ -121,6 +130,33 @@ function preview(){
   return {buttons,elements,tick,respond,pointer,canvas,hidden(value){env.document.hidden=value;listeners.visibilitychange()},
     home:(tasks=[],signal)=>respond({ok:true,tasks,notice:signal})};
 }
+
+test('offline demo translates all scenes without restarting playback or making requests',()=>{
+  for(const locale of ['zh-CN','en-US']){
+    const {elements,labels,requests,root}=preview(locale);
+    const nav=elements.nav.children,lang=elements['#lang'],play=elements['#play'];
+    assert.equal(nav.length,11);
+    assert.equal(root.lang,locale==='zh-CN'?'zh-CN':'en');
+    play.onclick();
+    for(const [i,button] of nav.entries()){
+      button.onclick();
+      for(let pass=0;pass<2;pass++){
+        labels.length=0;
+        lang.onclick();
+        const english=root.lang==='en';
+        assert.equal(play.textContent,english?'Play':'播放动画');
+        assert.equal(nav.filter(b=>b['aria-pressed']).length,1);
+        assert.ok(button['aria-pressed']);
+        assert.equal(/\p{Script=Han}/u.test(button.textContent),!english);
+        if(english)assert.doesNotMatch(labels.join(' '),/\p{Script=Han}/u);
+        if(i===3)assert.ok(labels.includes(english?'Coding':'写代码'));
+        if(i===9)assert.ok(labels.includes(english?'Input':'输入'));
+        if(i===10)assert.ok(labels.includes(english?'WEEK LEFT':'本周剩余'));
+      }
+    }
+    assert.equal(requests.length,0);
+  }
+});
 
 test('Testing A has amber glass, an orange vortex and mint bubbles occluded by the lip',async()=>{
   const p=preview();

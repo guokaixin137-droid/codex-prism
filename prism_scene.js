@@ -48,6 +48,9 @@ function alongPath(path,n){
 
 function createPrism(cv,dates) {
 const root=cv.parentElement,g=cv.getContext('2d',{alpha:false});
+let english=false;
+const englishActions={working:'Working',thinking:'Thinking',coding:'Coding',testing:'Testing',
+ waiting:'Question',done:'Done',error:'Error'};
 let job=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;
 let tab=0, quotaValue=null, quotaReset='', countdown='';
 let tokenPanel=null,solo=null,badge=null,waitingElsewhere=false,waitSlot,waitColor;
@@ -913,15 +916,18 @@ function lettering(c,str,x,y,size,weight,ink,align='center',maxWidth=225,mono=fa
 }
 function daily(c){
  const current=idx===6&&!data?.stale&&!browsing;
- const label=!data?'TOKEN 用量':(current?'今日':data.days[idx].slice(5).replace('-','.'))+' TOKEN 用量';
+ const dateLabel=data?.days[idx].slice(5).replace('-','.');
+ const label=english
+  ? (!data?'TOKENS':current?'TOKENS TODAY':dateLabel+' TOKENS')
+  : (!data?'TOKEN 用量':(current?'今日':dateLabel)+' TOKEN 用量');
  const left=-54,right=54;
  c.globalCompositeOperation='lighter';
  for(const point of readout)spark(...point,!!data);
  for(let j=-4;j<=4;j++)spark(0,-5+j*4.5,1.2,sky,.45-j*j*.022);
  c.globalCompositeOperation='source-over';
  lettering(c,label,0,-101,14+tiny*.48,520,current?'#8ab9cd':'#79c8b9','center',152,true);
- lettering(c,'输入',left,-21,13+tiny*.5,520,'#8ab9cd');
- lettering(c,'输出',right,-21,13+tiny*.5,520,'#d3aa6b');
+ lettering(c,english?'Input':'输入',left,-21,13+tiny*.5,520,'#8ab9cd');
+ lettering(c,english?'Output':'输出',right,-21,13+tiny*.5,520,'#d3aa6b');
  lettering(c,amounts[1],left,7,20.5,640,'#effaff','center',96,true,1.7);
  lettering(c,amounts[2],right,7,20.5,640,'#effaff','center',96,true,1.7)
 }
@@ -929,7 +935,7 @@ const xs=Array.from({length:7},(_,i)=>32*(i-3));
 function plotWeek(c){
  if(!data)return;
  c.save();c.globalCompositeOperation='source-over';
- lettering(c,'近 7 天合计',-99,48,10.1+tiny,500,'#9db5d0','left');
+ lettering(c,english?'7-day total':'近 7 天合计',-99,48,10.1+tiny,500,'#9db5d0','left');
  lettering(c,compact(total,true),99,48,12.3+tiny*.5,600,'#e3f4ff','right',225,false,1.15);
  const stroke=lin(c,-96,0,96,0,['#99b4ff','#70efff','#b0c2ff','#92efff']);
  function path(start,end){
@@ -962,7 +968,7 @@ function plotWeek(c){
    radial(c,x,y,7,7,'#259aff',.59);
    c.beginPath();c.arc(x,y,1.85,0,tau);c.fillStyle='#c0edff';c.fill()
   }
-  lettering(c,k===6 && !data.stale && !selected?'今':data.days[k].slice(-2),x,106,9.8+tiny,hot?600:510,selected?'#74d8c3':hot?'#dbb976':'#9eb5ce')
+  lettering(c,k===6 && !data.stale && !selected?(english?'Now':'今'):data.days[k].slice(-2),x,106,9.8+tiny,hot?600:510,selected?'#74d8c3':hot?'#dbb976':'#9eb5ce')
  }
  c.restore()
 }
@@ -1124,19 +1130,21 @@ function renderParticles(){
  caption=null;
  if(tab){
   c.globalAlpha=ease((trans-.48)*2);
-  c.fillStyle='#d5b892';c.fillText('本周剩余',0,-56);
+  c.fillStyle='#d5b892';c.fillText(english?'WEEK LEFT':'本周剩余',0,-56);
   if(countdown){
    c.fillStyle='#8ab9cd';c.fillText('RESET IN',0,39);
    const size=max(16,11/S);
    c.fillStyle='#efffff';c.font='600 '+size+'px monospace';
    raisedText(c,countdown,0,58,size,120,'#286fe1df',1.5)
   }
-  else if(!quotaReset||quotaValue==null)c.fillText(quotaValue==null?'暂无数据':'重置时间未知',0,50);
-  else c.fillText(quotaReset+' 重置',0,50,136)
+  else if(quotaValue==null)c.fillText(english?'No data':'暂无数据',0,50);
+  else if(!quotaReset)c.fillText(english?'Reset unknown':'重置时间未知',0,50);
+  else c.fillText(english?'Reset '+quotaReset:quotaReset+' 重置',0,50,136)
  }else{
   if(priorCaption&&trans<.42)caption={...priorCaption,alpha:priorCaption.alpha*(1-ease(trans/.42))};
   if(job===0&&trans>=.46)caption={text:'CODEX',color:palette[ice],alpha:ease((trans-.46)/.54)};
-  if(job===2&&trans>=.46)caption={text:(solo.recent?'刚刚 · ':'')+solo.mark.label,
+  if(job===2&&trans>=.46)caption={text:(solo.recent?(english?'Recent · ':'刚刚 · '):'')+
+   (english?englishActions[solo.mark.kind]:solo.mark.label),
    color:solo.mark.color,alpha:ease((trans-.46)/.54)};
   if(badge){
    // Completion never takes a branch away from a live session.
@@ -1333,5 +1341,10 @@ function setWaiting(value,slot,color){
  waitingElsewhere=value;waitSlot=slot;waitColor=color;
  draw()
 }
-return {update,setQuota,setCountdown,setTokens,setWaiting,settle,resetView,cancelDrag,setPlaying(value){playing=value;lastTime=0;if(!value)settle()},get playing(){return playing}}
+function setLanguage(lang){
+ english=lang==='en';
+ priorCaption=null;
+ draw()
+}
+return {update,setQuota,setCountdown,setTokens,setWaiting,setLanguage,settle,resetView,cancelDrag,setPlaying(value){playing=value;lastTime=0;if(!value)settle()},get playing(){return playing}}
 }
