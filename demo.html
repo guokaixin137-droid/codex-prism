@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Codex Prism · 离线体验</title>
+<style>
+*{box-sizing:border-box}
+body{background:#0a0c10;color:#f6faff;min-height:100svh;margin:0;display:grid;place-items:center;font:14px/1.5 system-ui,"PingFang SC",sans-serif}
+main{width:min(860px,100%);padding:20px}
+header,footer,nav{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap}
+h1{margin:0;font:600 21px/1 system-ui}
+h1 b{color:#65efd3;font:600 23px monospace}
+header span{color:#9daebc}
+section{border-radius:16px;overflow:hidden;background:#020306;margin:18px 0}
+canvas{display:block;width:100%;height:clamp(325px,63svh,640px);touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+button{padding:8px 13px;background:#13171e;border:1px solid #2b3440;color:#cbdaea;border-radius:9px;cursor:pointer;font:inherit}
+button:hover{border-color:#73dfd2}
+button[aria-pressed=true]{background:#12312f;color:#85ffe1;border-color:#397968}
+footer{margin-top:18px;font-size:13px;color:#a1b0bf}
+nav{justify-content:center}
+@media(max-width:550px){button{padding:7px 10px}main{padding:12px}h1{font-size:18px}header span{font-size:12px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1><b>&gt;_</b> Codex Prism</h1><span>离线演示 · 全部为示例数据</span></header>
+<section><canvas aria-label="棱镜效果，可拖动模拟倾斜"></canvas></section>
+<nav aria-label="模拟状态"></nav>
+<footer>在状态页拖动模拟倾斜 · 松手回正<button id="play" type="button">暂停动画</button></footer>
+</main>
+<script src="prism_scene.js"></script>
+<script>
+const scene=createPrism(document.querySelector("canvas"));
+const nav=document.querySelector("nav"),play=document.querySelector("#play");
+const items=["待机","工作","思考","编码","测试","等待","完成","出错","多任务","Token 用量","周额度"];
+const kinds=["","working","thinking","coding","testing","waiting","done","error"];
+const demo={week:[6300000,9750000,8120000,14330000,11500000,12900000,16240000],
+  outputs:[390000,710000,580000,960000,870000,920000,1180000],
+  days:Array.from({length:7},(_,i)=>"2026-09-"+String(9+i).padStart(2,"0"))};
+demo.inputs=demo.week.map((n,i)=>n-demo.outputs[i]);
+function task(index,slot=0,color=0){
+ const action=kinds[index];
+ return {id:"example-"+slot,state:index<5?"working":action,activity:action,slot,color};
+}
+function choose(i){
+ for(const [num,b] of [...nav.children].entries())b.setAttribute("aria-pressed",num===i);
+ if(i===9)scene.setTokens(demo);
+ else if(i===10)scene.setQuota(72,"09.19 09:00");
+ else if(i===8)scene.update([task(3,0,0),task(4,2,2),{...task(6,4,1),unread:true},task(1,6,3)]);
+ else scene.update(i?[task(i)]:[]);
+}
+for(const [i,name] of items.entries()){
+ const button=document.createElement("button");button.textContent=name;
+ button.onclick=()=>choose(i);nav.append(button);
+}
+function label(){play.textContent=scene.playing?"暂停动画":"播放动画"}
+play.onclick=()=>{scene.setPlaying(!scene.playing);label()};
+choose(2);label();
+</script>
+</body>
+</html>

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Codex · 实时棱镜</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#f4f4f7;min-height:100dvh;background:#0b0b10;display:grid;place-items:center;font:14px/1.55 -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif}
+main{width:min(740px,100%);padding:16px;container-type:inline-size}
+header,.line,.tools{display:flex;justify-content:space-between;align-items:center;gap:9px;flex-wrap:wrap}
+header{margin:0 3px 15px}
+h1{display:flex;align-items:center;gap:10px;margin:0;font-size:17px;font-weight:550}
+h1 b{font:600 18px monospace;color:#a4dcff}
+#health{font-size:12px;color:#bcc4d2}
+#health::before{content:"";display:inline-block;width:7px;height:7px;border-radius:100%;background:#f2b557;margin-right:8px}
+#health.ok::before{background:#64ecc7;box-shadow:0 0 10px #62ebbf77}
+article{background:#15161e;border:1px solid #ffffff14;border-radius:20px;overflow:hidden}
+section{position:relative;overflow:hidden}
+canvas{display:block;width:100%;height:clamp(425px,80cqw,565px);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas:active{cursor:grabbing}
+button{font:inherit;font-size:13px;color:#cfced6;cursor:pointer;padding:9px 17px;border:0;border-radius:22px;background:transparent}
+nav{margin:0 14px 14px;white-space:nowrap;display:flex;gap:2px;padding:3px;border-radius:30px;background:#0d0e15;border:1px solid #ffffff16}
+nav button{flex:1;padding-inline:3px;line-height:1.4}
+nav button:hover{color:#fff}
+nav button[aria-pressed=true]{background:#363539;color:#fff;box-shadow:inset 0 0 0 1px #ffffff1a}
+#dates:not([hidden]){display:flex;position:absolute}
+#dates button{flex:1 1 0;min-width:0;padding:0;border-radius:6px}
+#dates button:focus-visible{outline:2px solid #b1e6ff}
+.tools{position:absolute;bottom:9px;left:14px;right:14px;pointer-events:none}
+.tools button{pointer-events:auto;background:#16171ab3;border:1px solid #ffffff29;padding:7px 14px}
+.tools span,small{color:#b9bbc5;font-size:12px}
+#group{margin-top:10px;padding:5px 13px;color:#cbe6ff;border:1px solid #8ed4ff59}
+#feedback{font-size:12px;color:#d6eaff;text-shadow:0 0 8px #8acbff75}
+#feedback:empty::before{content:attr(data-tip);color:#d0d5e0;text-shadow:none}
+.tapWave{position:absolute;border:1.5px solid #c3f5ff;border-radius:50%;pointer-events:none;height:44px;width:44px;box-shadow:0 0 10px #54cafe75,inset 0 0 10px #54cafe55;animation:echo .55s ease-out forwards}
+@keyframes echo{from{transform:translate(-50%,-50%) scale(.2);opacity:1}to{transform:translate(-50%,-50%) scale(2.1);opacity:0}}
+.guide{display:flex;justify-content:center;gap:12px 22px;flex-wrap:wrap;padding-top:14px;color:#b3b7c9;font-size:12px}
+.guide b{color:#e0ebff;font-weight:500;margin-right:5px}
+@media(max-width:480px){.guide{gap:5px 12px}.tools{left:8px;right:8px}.tools button{padding:5px 10px}#feedback{max-width:45%}}
+@media(prefers-reduced-motion:reduce){.tapWave{display:none}}
+footer{border-top:1px solid #ffffff12;padding:14px 20px 17px}
+strong{font-size:16px;font-weight:550}
+#count{color:#a4dcff;font-variant-numeric:tabular-nums}
+#state{font-size:13px;color:#d7dbe3}
+#actions:not(:empty){display:flex;gap:7px 19px;flex-wrap:wrap;margin:10px 0 5px}
+#actions span{display:inline-flex;align-items:center;gap:6px;color:var(--tint);font-size:13px;font-weight:500}
+#actions svg{height:23px;width:23px;padding:2px;border:1px solid var(--tint);border-radius:50%;stroke:currentColor;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:3}
+#actions i{color:#b0b1c3;font-style:normal;font-size:11px;font-weight:400}
+#note{display:block;margin-top:7px}
+@media(max-width:500px){main{padding:9px}footer{padding:12px 14px}button{min-height:44px;padding:6px 10px;font-size:12px}h1{font-size:15px}}
+</style>
+<main>
+ <header><h1><b aria-hidden="true">&gt;_</b> Codex 实时棱镜</h1><span id="health">正在读取本机状态</span></header>
+ <article>
+  <section>
+   <canvas aria-label="实时工作状态" aria-describedby="guide" role="button" tabindex="0"></canvas>
+   <div id="dates" role="group" aria-label="查看每日 Token 消耗" hidden></div>
+   <div class="tools"><span id="feedback" role="status" data-tip="拖动模拟倾斜，松开回正"></span><button id="pause" type="button">暂停动画</button></div>
+  </section>
+  <footer aria-live="polite">
+   <div class="line"><strong id="count">正在读取</strong><span id="state"></span></div>
+   <div id="actions" role="list" aria-label="节点工作状态"></div>
+   <button type="button" id="group" hidden>下一组</button>
+   <small id="note"></small>
+  </footer>
+  <nav aria-label="显示内容">
+   <button type="button" data-scope="chats" aria-pressed="true">Home</button>
+   <button type="button" data-scope="tokens" aria-pressed="false">Token 用量</button>
+   <button type="button" data-scope="quota" aria-pressed="false">额度</button>
+  </nav>
+ </article>
+ <div class="guide" id="guide"><span><b>单击画面</b>切换到下一页</span><span><b>拖动</b>模拟倾斜</span></div>
+</main>
+<script src="scene.js"></script>
+<script src="live.js"></script>
+</html>

@@ -1,0 +1,2 @@
+pyserial==3.5
+zstandard==0.26.0
