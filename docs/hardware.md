@@ -2,7 +2,7 @@
 
 **简体中文** · [English](hardware.en.md)
 
-[返回首页](../README.md) · [硬件配置](../CodexPrism/Hardware.h) · [编译环境](../platformio.ini)
+[返回首页](../README.md) · [常见成品板与屏幕对照](boards.md) · [硬件配置](../CodexPrism/Hardware.h) · [编译环境](../platformio.ini)
 
 两套配置都面向 **ESP32-C3、4 MB 闪存、原生 USB 串口、SPI ST7789**。先核对芯片型号、屏幕驱动、引脚和所需触发方式。仅凭外壳尺寸无法判断兼容性。
 

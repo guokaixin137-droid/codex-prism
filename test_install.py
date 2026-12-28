@@ -46,10 +46,10 @@ class InstallerTests(unittest.TestCase):
         image = payload + hashlib.sha256(payload).digest()
         images[0] = (0, image)
         images[-1] = (65536, image[:-1])
-        with self.assertRaisesRegex(RuntimeError, "摘要"):
+        with self.assertRaisesRegex(RuntimeError, "摘要|digest"):
             install.validate(images)
         images[-1] = (65536, image)
-        with self.assertRaisesRegex(RuntimeError, "分区"):
+        with self.assertRaisesRegex(RuntimeError, "分区|partition"):
             install.validate(images)
 
     @patch("install.validate")
@@ -149,7 +149,7 @@ class FlashTests(unittest.TestCase):
     def test_declined_layout_change_keeps_backup_and_does_not_write(self):
         self.flash[0xe000] = 1
         self.reply.side_effect = ["FLASH prism50", ""]
-        with self.assertRaisesRegex(RuntimeError, "取消"):
+        with self.assertRaisesRegex(RuntimeError, "取消|Canceled"):
             self.upgrade()
         self.assertEqual(self.events, [("read", 0, install.FLASH_SIZE),
                                       ("verify", 0, install.FLASH_SIZE)])
@@ -187,7 +187,7 @@ class FlashTests(unittest.TestCase):
 
     def test_readback_mismatch_fails_even_after_hash_check(self):
         self.read.side_effect = [bytes(self.flash), bytes(4096)]
-        with self.assertRaisesRegex(RuntimeError, "回读"):
+        with self.assertRaisesRegex(RuntimeError, "回读|Readback"):
             self.upgrade()
         self.assertEqual(self.verify.call_count, 2)
         self.reset.assert_called_once_with(self.esp)

@@ -34,7 +34,7 @@ function readout(frame){
   return [frame.labels[0],text,...frame.labels.slice(1)];
 }
 
-function preview(demoLocale){
+function preview(demoLocale,{lang='zh-CN',browser='en-US',timeZone='UTC'}={}){
   const labels=[],requests=[],timers=new Map(),elements={},listeners={};
   const particles=[],words=[];
   let clock=100,raf,id=0,sprites=0,target;
@@ -71,7 +71,7 @@ function preview(demoLocale){
   },{get:(o,key)=>o[key]??(()=>{})});
   function element(scope){
     return {dataset:{scope},classList:{add(){},toggle(){},remove(){}},style:{setProperty(k,v){this[k]=v}},
-      setAttribute(k,v){this[k]=v},children:[],replaceChildren(){this.children=[]},
+      setAttribute(k,v){this[k]=v},removeAttribute(k){delete this[k]},children:[],replaceChildren(){this.children=[]},
       events:{},addEventListener(k,fn){this.events[k]=fn},setPointerCapture(){},remove(){},
       getBoundingClientRect(){return {left:0,top:0}},
       append(...items){this.children.push(...items)},getContext(){target=this;return ctx},
@@ -86,7 +86,13 @@ function preview(demoLocale){
   }
   canvas.parentNode=element();
   const env=vm.createContext({
-    document:{hidden:false,addEventListener(k,fn){listeners[k]=fn},createElement:element,createElementNS:element,
+    navigator:{language:demoLocale||browser},
+    // Pin each simulated browser's default zone independently of the host.
+    // A zone explicitly requested by the production code would override it.
+    Intl:{DateTimeFormat:function(locale,options){
+      return new Intl.DateTimeFormat(locale,{timeZone,...options});
+    }},
+    document:{documentElement:{lang},hidden:false,addEventListener(k,fn){listeners[k]=fn},createElement:element,createElementNS:element,
       getElementById(k){return elements[k]??=element()},querySelector:()=>canvas,querySelectorAll:()=>buttons},
     requestAnimationFrame(fn){raf=fn},ResizeObserver:class {observe(){}},devicePixelRatio:1,
     Date:class extends Date {static now(){return instant+clock-100}},
@@ -97,7 +103,6 @@ function preview(demoLocale){
   });
   vm.runInContext(script('prism_scene.js'),env);
   if(demoLocale){
-    env.navigator={language:demoLocale};
     env.document.documentElement={};
     env.document.querySelector=selector=>selector==='canvas'?canvas:(elements[selector]??=element());
     const scripts=[...script('demo.html').matchAll(/<script>([\s\S]+?)<\/script>/g)];
@@ -106,10 +111,10 @@ function preview(demoLocale){
     return {elements,labels,requests,root:env.document.documentElement};
   }
   vm.runInContext(script('prism_live.js'),env);
-  async function respond(data,route='chats'){
+  async function respond(data,route='chats',ok=true){
     const request=requests.shift();
     assert.equal(request?.url,'./'+route);
-    request.resolve({ok:true,json:()=>data});
+    request.resolve({ok,json:()=>data});
     await new Promise(resolve=>setImmediate(resolve));
   }
   function tick(ms){
@@ -127,7 +132,8 @@ function preview(demoLocale){
     canvas['on'+type]?.(e);
     canvas.events[type]?.(e);
   }
-  return {buttons,elements,tick,respond,pointer,canvas,hidden(value){env.document.hidden=value;listeners.visibilitychange()},
+  return {buttons,elements,tick,respond,pointer,canvas,requests,labels,document:env.document,
+    hidden(value){env.document.hidden=value;listeners.visibilitychange()},
     home:(tasks=[],signal)=>respond({ok:true,tasks,notice:signal})};
 }
 
@@ -356,7 +362,7 @@ test('error can be interrupted, question persists, badge adds no task',async()=>
   assert.match(p.elements.note.textContent,/1 个出错/);
 });
 
-test('changing tab clears the old scene, suppresses results and uses Beijing time',async()=>{
+test('changing tab clears the old scene, suppresses results and uses local time',async()=>{
   const p=preview();
   await p.home([working('thinking')]);
   assert.deepEqual(p.tick(2000).labels,['思考']);
@@ -366,7 +372,7 @@ test('changing tab clears the old scene, suppresses results and uses Beijing tim
   assert.deepEqual(p.tick(100).labels,['本周剩余','暂无数据']);
   await p.respond({ok:true,windows:[{windowMinutes:10080,status:'observed',
     remainingPercent:68,resetsAt:'2026-12-28T18:46:00Z'}]},'quota');
-  assert.equal(p.elements.state.textContent,'12 月 29 日 02:46 重置');
+  assert.equal(p.elements.state.textContent,'12 月 28 日 18:46 重置');
   p.buttons[1].onclick();
   assert.deepEqual(readout(p.tick(200)),['TOKEN 用量','--','输入','输出','--','--']);
   await p.respond({ok:false,loading:true},'tokens');
@@ -761,6 +767,161 @@ test('each rapid tap advances one tab even with pending data or a waiting chat',
 const firstPage=colors.map((_,i)=>working('coding','T'+i,i,i));
 const ninth={...waiting,id:'ninth',slot:5,color:1};
 
+test('live preview honors the server language, then the browser, including labels and pending requests',async()=>{
+  for(const [lang,browser,expected] of [
+    ['en','zh-CN','en'],['zh-CN','en-US','zh-CN'],['','zh-TW','zh-CN'],['','fr-FR','en']
+  ]){
+    const p=preview(null,{lang,browser});
+    const {elements,document,buttons}=p;
+    assert.equal(document.documentElement.lang,expected);
+    if(expected==='zh-CN')elements.lang.onclick();
+    assert.equal(elements.lang.textContent,'中文');
+    assert.equal(elements.lang.lang,'zh-CN');
+    assert.equal(document.title,'Codex Prism · Live preview');
+    assert.deepEqual(buttons.map(b=>b.textContent),['Home','Tokens','Weekly quota']);
+    assert.equal(elements.tabs['aria-label'],'Display page');
+    assert.equal(elements.dates['aria-label'],'View daily token usage');
+    assert.equal(elements.actions['aria-label'],'Chat status by position');
+    assert.equal(p.canvas['aria-label'],'Loading…');
+    assert.equal(p.requests.length,1);
+    await p.home([{...left,recent:true}]);
+    assert.deepEqual(p.tick(1000).labels,['Recent · Coding']);
+    assert.equal(elements.count.textContent,'Recent · Coding');
+    assert.doesNotMatch([p.canvas['aria-label'],elements.feedback.dataset.tip,
+      ...Object.values(elements).filter(el=>el!==elements.lang).map(el=>el.textContent)].join(' '),/\p{Script=Han}/u);
+    elements.lang.onclick();
+    assert.equal(elements.lang.textContent,'English');
+    assert.equal(elements.count.textContent,'刚刚写代码');
+    assert.equal(p.requests.length,0);
+  }
+});
+
+test('language switches preserve the group, paused scene, unread marks and short result expiry',async()=>{
+  const p=preview(null,{lang:'en'}),{elements}=p;
+  await p.home([...firstPage,ninth,unread(right)]);
+  assert.match(elements.note.textContent,/1 awaiting a reply in other groups/);
+  assert.equal(elements.group.textContent,'Next group');
+  elements.group.onclick();
+  elements.pause.onclick();
+  assert.equal(elements.actions.dataset.summary,'Question, Done (unread)');
+  assert.equal(elements.actions.children[0].children[0].textContent,'Bottom left');
+  assert.match(p.canvas['aria-label'],/10 parallel chats, 8 working · 1 awaiting a reply · 1 unread/);
+  elements.lang.onclick();
+  assert.equal(elements.pause.textContent,'播放动画');
+  assert.equal(elements.actions.dataset.summary,'等你答复，已完成未读');
+  assert.match(elements.note.textContent,/第 2 \/ 2 页/);
+  elements.lang.onclick();
+  assert.match(elements.note.textContent,/Group 2 \/ 2/);
+  assert.equal(elements.pause.textContent,'Play');
+  assert.equal(p.requests.length,0);
+  p.tick(2000);
+  await p.home([unread(right)]);
+  p.hidden(true);
+  p.hidden(false);
+  p.labels.length=0;
+  elements.lang.onclick();
+  assert.deepEqual(p.labels,['已完成未读']);
+  assert.equal(elements.count.textContent,'已完成未读');
+  assert.equal(p.requests.length,1);
+  await p.home([unread(right)]);
+  elements.lang.onclick();
+  assert.equal(p.labels.at(-1),'Done (unread)');
+  p.tick(2000);
+  await p.home([],notice('error'));
+  assert.equal(elements.state.textContent,'1 failed');
+  p.tick(1500);
+  elements.lang.onclick();
+  assert.equal(elements.state.textContent,'1 个出错');
+  p.tick(2050);
+  assert.equal(elements.count.textContent,'出错');
+  p.tick(50);
+  assert.equal(elements.count.textContent,'待机');
+});
+
+test('token dates stay pinned through translation and refresh, including in a negative UTC offset',async()=>{
+  const p=preview(null,{lang:'en',timeZone:'America/Los_Angeles'}),{elements}=p;
+  await p.home();
+  p.pointer('pointerdown');p.pointer('pointerup');
+  assert.equal(elements.feedback.textContent,'Tap · Tokens');
+  elements.lang.onclick();
+  assert.equal(elements.feedback.textContent,'单击 · Token 用量');
+  const sample={...weekData,asof:Date.parse('2026-11-17T02:15:00Z')/1000,waiting:true,
+    inputs:[1,1,2,2,4,5,6],outputs:[0,1,1,2,1,1,1]};
+  await p.respond(sample,'tokens');
+  const dates=elements.dates.children;
+  dates[0].events.click();
+  assert.match(elements.note.textContent,/本机时间 11 月 16 日 18:15/);
+  elements.lang.onclick();
+  assert.equal(p.buttons[1]['aria-pressed'],'true');
+  assert.equal(dates[0]['aria-pressed'],'true');
+  assert.equal(dates[0]['aria-label'],'2026-11-10, 1 token, Input 1 token, Output 0 tokens');
+  assert.equal(elements.count.textContent,'11.10 1 token');
+  assert.match(elements.note.textContent,/Local time Nov 16, 18:15/);
+  assert.match(p.canvas['aria-label'],/7-day total 28 tokens, A chat needs your reply/);
+  assert.equal(p.requests.length,0);
+  assert.deepEqual(readout(p.tick(2000)).slice(0,8),['11.10 TOKENS','1','Input','Output','1','0','7-day total','28']);
+  await p.respond({...sample,week:[9,2,3,4,5,6,7]},'tokens');
+  assert.equal(elements.count.textContent,'11.10 9 tokens');
+  p.pointer('pointerdown');p.pointer('pointermove',100,120);
+  p.tick(100);
+  elements.lang.onclick();
+  assert.equal(elements.count.textContent,'11.15 6 Token');
+  p.tick(900);
+  assert.equal(elements.count.textContent,'11.14 5 Token');
+});
+
+test('quota uses the local zone for both languages and preserves the active countdown',async()=>{
+  for(const [timeZone,en,zh] of [
+    ['Asia/Kathmandu','Dec 28, 06:45','12 月 28 日 06:45'],
+    ['America/Los_Angeles','Dec 27, 17:00','12 月 27 日 17:00']
+  ]){
+    const p=preview(null,{lang:'en',timeZone}),{elements}=p;
+    await p.home();
+    p.buttons[2].onclick();
+    const data={ok:true,status:'stale',observedAt:'2026-12-27T23:00:00Z',windows:[
+      {windowMinutes:10080,status:'observed',remainingPercent:72,resetsAt:'2026-12-28T01:00:00Z'}
+    ]};
+    await p.respond(data,'quota');
+    assert.equal(elements.state.textContent,'Resets '+en);
+    assert.match(elements.health.textContent,/over 5 minutes/);
+    assert.deepEqual(p.tick(600).labels,['WEEK LEFT','Reset '+en]);
+    elements.lang.onclick();
+    assert.deepEqual(p.tick(50).labels,['本周剩余',zh+' 重置']);
+    p.pointer('pointerdown');p.pointer('pointermove',150,170);p.tick(500);
+    assert.equal(elements.state.textContent,'距重置 59M 59S');
+    elements.lang.onclick();
+    assert.equal(elements.state.textContent,'Resets in 59M 59S');
+    assert.equal(p.buttons[2]['aria-pressed'],'true');
+    assert.deepEqual(p.tick(200).labels,['WEEK LEFT','RESET IN','59M 59S']);
+    p.pointer('pointerup',150,170);p.tick(400);
+    assert.equal(elements.state.textContent,'Resets '+en);
+  }
+});
+
+test('collector diagnostics, connection failures and loading states translate without another fetch',async()=>{
+  const p=preview(null,{lang:'en'}),{elements}=p;
+  await p.respond({ok:false,error:'暂时无法读取本机 Codex 索引'});
+  assert.match(elements.state.textContent,/local Codex index/);
+  elements.lang.onclick();
+  assert.equal(elements.state.textContent,'暂时无法读取本机 Codex 索引');
+  elements.lang.onclick();
+  p.tick(2000);
+  await p.respond({ok:false,error:'未知内部错误'});
+  assert.equal(p.canvas['aria-label'],'Status unavailable');
+  p.tick(2000);
+  await p.respond(null,'chats',false);
+  assert.match(elements.state.textContent,/Connection lost/);
+  p.buttons[2].onclick();
+  await p.respond({ok:false,error:'暂时无法读取本机额度记录',waiting:true},'quota');
+  assert.equal(p.canvas['aria-label'],'Could not read local quota records, A chat needs your reply');
+  p.buttons[1].onclick();
+  await p.respond({ok:false,loading:true},'tokens');
+  assert.match(elements.state.textContent,/Counting local tokens/);
+  elements.lang.onclick();
+  assert.equal(elements.state.textContent,'正在汇总本机 Token 记录');
+  assert.equal(p.requests.length,0);
+});
+
 test('a hidden ninth question keeps its compass and the next group stays selected',async()=>{
   const p=preview(),all=[...firstPage,ninth];
   await p.home(all);
@@ -828,7 +989,7 @@ test('quota tilt counts down to the observed weekly reset and releases to the lo
   assert.deepEqual(p.tick(1000).labels,['本周剩余','RESET IN','1M 10S']);
   p.pointer('pointerup',150,160);
   assert.ok(p.tick(300).labels.includes('RESET IN'));
-  assert.deepEqual(p.tick(50).labels,['本周剩余','12 月 28 日 08:01 重置']);
+  assert.deepEqual(p.tick(50).labels,['本周剩余','12 月 28 日 00:01 重置']);
   assert.equal(p.buttons[2]['aria-pressed'],'true');
   p.tick(650);
   await p.respond({ok:true,windows:[]},'quota');

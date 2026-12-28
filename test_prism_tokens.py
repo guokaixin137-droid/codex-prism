@@ -1,6 +1,8 @@
 import json
-from datetime import datetime, timedelta
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 import fcntl
+import os
 from pathlib import Path
 import signal
 import sqlite3
@@ -15,9 +17,27 @@ import prism_tokens as tokens
 from prism_usage import UsageIndex
 
 
+@contextmanager
+def local_zone(zone):
+    # POSIX rules work without an installed IANA database. Child collectors
+    # inherit the test zone, and the parent restores its previous zone on exit.
+    try:
+        with patch.dict(os.environ, TZ=zone):
+            time.tzset()
+            yield
+    finally:
+        time.tzset()
+
+
+def worker_zone():
+    # Real subprocesses use the wall clock. Keep their test day far from midnight.
+    return f"UTC{datetime.now(timezone.utc).hour - 12:+d}"
+
+
 class PrismTokensTest(unittest.TestCase):
     def setUp(self):
-        self.now = datetime(2026, 12, 28, 12, tzinfo=tokens.TZ)
+        self.enterContext(local_zone("UTC0"))
+        self.now = datetime(2026, 12, 28, 12, tzinfo=timezone.utc)
         days = tokens._dates(self.now.date(), 365)
         history = {key: {"total": i, "input": i // 2, "output": i - i // 2}
                    for i, key in enumerate(days)}
@@ -77,13 +97,20 @@ class PrismTokensTest(unittest.TestCase):
             self.assertFalse(tokens._clean(dict(self.sample, **{key: bad}), ts)["ok"])
         self.assertTrue(tokens._clean(self.sample, ts + 16)["stale"])
         self.assertFalse(tokens._clean(self.sample, ts + 180)["ok"])
-        late = datetime(2026, 12, 28, 23, 59, 59, tzinfo=tokens.TZ)
+        late = datetime(2026, 12, 28, 23, 59, 59, tzinfo=timezone.utc)
         self.assertFalse(tokens._clean(tokens._project(self.report, late), late.timestamp() + 2)["ok"])
+
+    def test_cache_expires_at_local_midnight_with_fractional_offset(self):
+        with local_zone("NPT-5:45"):
+            late = datetime(2026, 12, 28, 18, 14, 59, tzinfo=timezone.utc)
+            sample = tokens._project(self.report, late)
+            self.assertEqual(tokens._clean(sample, late.timestamp()), sample)
+            self.assertEqual(tokens._clean(sample, late.timestamp() + 1), tokens.LOADING)
 
     def test_shared_redacted_cache(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(tokens.tempfile, "gettempdir", return_value=temp):
             folder = tokens._cache_dir(Path(temp))
-            self.assertTrue(folder.name.endswith("-v3"))
+            self.assertTrue(folder.name.endswith("-v4"))
             path = folder / "tokens.json"
             self.assertTrue(tokens._read(path)["loading"])
             tokens._publish(path, dict(self.sample, extra="private"))
@@ -91,6 +118,34 @@ class PrismTokensTest(unittest.TestCase):
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             with patch.object(tokens.time, "time", return_value=self.now.timestamp()):
                 self.assertEqual(tokens._read(path), self.sample)
+
+    def test_cache_key_separates_distinct_calendars_even_with_shared_winter_offset(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(tokens.tempfile, "gettempdir", return_value=temp):
+            root = Path(temp)
+            with local_zone("EST5"):
+                fixed = tokens._cache_dir(root)
+                tokens._publish(fixed / "tokens.json", self.sample)
+            with local_zone("EST5EDT,M3.2.0/2,M11.1.0/2"):
+                seasonal = tokens._cache_dir(root)
+                self.assertNotEqual(fixed, seasonal)
+                self.assertTrue(tokens._read(seasonal / "tokens.json")["loading"])
+                self.assertNotEqual(seasonal, tokens._cache_dir(root / "other"))
+            with local_zone("EST5"):
+                self.assertEqual(fixed, tokens._cache_dir(root))
+
+    def test_cache_key_tracks_system_zone_file_without_tz_override(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(tokens.tempfile, "gettempdir", return_value=temp):
+            root = Path(temp)
+            setting = root / "localtime"
+            with patch.dict(os.environ), patch.object(tokens, "LOCALTIME", setting):
+                os.environ.pop("TZ", None)
+                setting.write_bytes(b"first-zone")
+                first = tokens._cache_dir(root)
+                self.assertEqual(tokens._cache_dir(root), first)
+                replacement = root / "replacement"
+                replacement.write_bytes(b"other-zone")
+                replacement.replace(setting)
+                self.assertNotEqual(tokens._cache_dir(root), first)
 
     def test_shared_background_monitor_returns_copies(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(tokens, "_Monitor") as monitor, \
@@ -198,10 +253,10 @@ class PrismTokensTest(unittest.TestCase):
     def test_standalone_collector_incremental_and_compressed(self):
         # Feed only synthetic events to the isolated worker. A duplicate
         # response in a compressed mirror must not increase the current day.
-        with tempfile.TemporaryDirectory() as temp:
+        with local_zone(worker_zone()), tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / "sessions").mkdir()
-            now = datetime.now(tokens.TZ)
+            now = datetime.now(timezone.utc)
             yesterday = now - timedelta(days=1)
 
             def record(when, key, amount):
@@ -249,13 +304,14 @@ class PrismTokensTest(unittest.TestCase):
 
 class UsageIndexTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(local_zone("UTC0"))
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name).resolve()
         self.log = self.root / "sessions" / "sample.jsonl"
         self.log.parent.mkdir()
         self.index = UsageIndex(self.root)
-        self.now = datetime(2026, 2, 2, 0, 30, tzinfo=tokens.TZ)
+        self.now = datetime(2026, 2, 2, 0, 30, tzinfo=timezone.utc)
 
     def sample(self, now=None):
         now = now or self.now
@@ -284,6 +340,34 @@ class UsageIndexTests(unittest.TestCase):
         self.assertEqual(snapshot["inputs"][-2:], [21, 23])
         self.assertEqual(snapshot["outputs"][-2:], [4, 7])
         self.assertEqual(self.sample(self.now + timedelta(days=1))["week"][-3:], [25, 30, 0])
+
+    def test_spring_forward_uses_offset_at_each_event_on_a_23_hour_day(self):
+        with local_zone("EST5EDT,M3.2.0/2,M11.1.0/2"):
+            for stamp, count in (("2026-03-08T04:59:59Z", 1), ("2026-03-08T05:00:00Z", 2),
+                                 ("2026-03-09T03:59:59Z", 4), ("2026-03-09T04:00:00Z", 8)):
+                self.record({"type": "token_usage_record", "usage": {"total_tokens": count}},
+                            datetime.fromisoformat(stamp))
+            now = datetime(2026, 3, 9, 4, tzinfo=timezone.utc)
+            previous = self.sample(now - timedelta(seconds=1))
+            self.assertEqual(previous["days"][-2:], ["2026-03-07", "2026-03-08"])
+            self.assertEqual(previous["week"][-2:], [1, 6])
+            self.assertEqual(tokens._clean(previous, now.timestamp()), tokens.LOADING)
+            self.assertEqual(self.sample(now)["week"][-3:], [1, 6, 8])
+
+    def test_fall_back_counts_both_occurrences_of_the_same_local_hour(self):
+        with local_zone("EST5EDT,M3.2.0/2,M11.1.0/2"):
+            for stamp in ("2026-11-01T03:59:59Z", "2026-11-01T04:00:00Z",
+                          "2026-11-01T01:30:00-04:00", "2026-11-01T01:30:00-05:00",
+                          "2026-11-01T06:30:00Z",  # UTC duplicate of the second 01:30
+                          "2026-11-02T04:59:59Z", "2026-11-02T05:00:00Z"):
+                self.record({"type": "token_usage_record",
+                             "usage": {"input_tokens": 3, "output_tokens": 2}},
+                            datetime.fromisoformat(stamp))
+            sample = self.sample(datetime(2026, 11, 2, 5, tzinfo=timezone.utc))
+            self.assertEqual(sample["days"][-3:], ["2026-10-31", "2026-11-01", "2026-11-02"])
+            self.assertEqual(sample["week"][-3:], [5, 20, 5])
+            self.assertEqual(sample["inputs"][-3:], [3, 12, 3])
+            self.assertEqual(sample["outputs"][-3:], [2, 8, 2])
 
     def test_rollout_migration_preserves_earlier_days_and_deduplicates_mirrors(self):
         self.count(6, 1, self.now - timedelta(days=1))
@@ -333,7 +417,8 @@ class UsageIndexTests(unittest.TestCase):
         self.assertFalse((self.root / "absent").exists())
 
     def test_isolated_worker_uses_only_its_explicit_root(self):
-        self.count(30, 12, datetime.now(tokens.TZ))
+        self.enterContext(local_zone(worker_zone()))
+        self.count(30, 12, datetime.now(timezone.utc))
         result = subprocess.run([sys.executable, "-I", "-B", str(tokens.HERE), "--worker",
                                  str(self.root)], cwd=self.root, input=b"read\n", timeout=5,
                                 check=True, capture_output=True)

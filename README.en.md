@@ -11,7 +11,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11%2B-ffca72?style=flat-square)](docs/collector.en.md)
 [![USB](https://img.shields.io/badge/USB-local%20sync-bda5ff?style=flat-square)](docs/collector.en.md)
 
-[Download the bilingual demo](https://github.com/guokaixin137-droid/codex-prism/releases/latest/download/Codex-Prism-Demo.html)　·　[Install with Codex](#install-with-codex)　·　[Features](#features)　·　[Hardware](#supported-hardware)　·　[Manual setup](#manual-setup)
+[Download the bilingual demo](https://github.com/guokaixin137-droid/codex-prism/releases/latest/download/Codex-Prism-Demo.html)　·　[Install with Codex](#install-with-codex)　·　[Features](#features)　·　[Board comparison](docs/boards.en.md)　·　[Manual setup](#manual-setup)
 
 </div>
 
@@ -93,7 +93,7 @@ Look at the **upper-left corner** of both data tabs. The amber light means a cha
 
 - **Tokens**　The large number shows the day's total, above separate input and output counts. The chart covers seven days including today. Hold a tilt to move through the week and release to return to today. On July 12, 16.56M input tokens and 1.24M output tokens add up to 17.80M.
 - **Weekly quota**　The ring shows how much remains. Subtle shadows lift the numbers and key icons above the surface. Here, 72% remains with 3 days and 18 hours until reset. Local readings older than five minutes show `STALE`. After a reset, the display waits for a new reading.
-- **How to read the numbers**　Days roll over at midnight in UTC+8. Input includes cached tokens and output includes reasoning tokens. Totals depend on available local logs. The collector reads quota separately. Dashes mark missing values.
+- **How to read the numbers**　Days roll over at local midnight on your computer. Historical events use the offset in effect at the time, including daylight saving changes. Quota readings and resets use local time too. Input includes cached tokens and output includes reasoning tokens. Totals depend on available local logs. The collector reads quota separately. Dashes mark missing values.
 
 ## Try it in a browser
 
@@ -105,9 +105,13 @@ Look at the **upper-left corner** of both data tabs. The amber light means a cha
 | Start | Open the downloaded HTML file or [extract the source](https://github.com/guokaixin137-droid/codex-prism/archive/refs/heads/main.zip) and open `demo.html` | Run `python3 install.py preview` in the project folder |
 | Controls | Choose Chinese or English, select scenes, drag for parallax, pause and resume | Click the scene or use Enter or Space to switch tabs. Drag to inspect data and check the legend for each group |
 
-Switching the demo language preserves your current scene and playback state. The live preview and installer prompts currently use Chinese. Firmware status labels use English.
+**The live preview and installer follow the system language.** They use Chinese on Chinese-language systems and English elsewhere. Switch languages in the upper right of the preview without losing your current tab, playback state or selected date. The offline demo follows the browser language. Firmware status labels stay in English.
+
+Add `--lang en` or `--lang zh` to choose a language, for example `python3 install.py preview --lang en`. Run `doctor` to check the detected language and local time. After changing your system time zone, restart sync and the preview, then refresh the page.
 
 ## Supported hardware
+
+**[Compare off-the-shelf displays and boards](docs/boards.en.md)**, including HoloCubic, Waveshare, LILYGO and M5Stack. Check the chip, resolution, GPIOs, USB and sensor details. The comparison also covers boards that need porting before they can run Codex Prism.
 
 Both profiles require an **ESP32-C3 with 4 MB flash, native USB and an SPI ST7789 display**. Prisms of the same size can use different wiring. Check the [pinout and sensor requirements](docs/hardware.en.md) first.
 
@@ -120,7 +124,7 @@ Both profiles require an **ESP32-C3 with 4 MB flash, native USB and an SPI ST778
 
 ## Manual setup
 
-Use macOS or Linux, Git, Python 3.11 or newer (3.12 recommended) and a USB data cable. Native Windows is currently unsupported. The first preview or build downloads dependencies and installs Python packages in the project's `.venv`.
+Use macOS or Linux, Git, Python 3.11 or newer (3.12 recommended) and a USB data cable. The offline demo works on Windows. Native flashing, collection and login sync on Windows are not supported yet. The first preview or build downloads dependencies and installs Python packages in the project's `.venv`.
 
 ```sh
 git clone https://github.com/guokaixin137-droid/codex-prism.git
@@ -137,11 +141,22 @@ python3 install.py install --profile prism50
 
 The installer checks the chip and flash, asks you to confirm the target, backs up the entire flash and verifies the backup. It then writes the firmware, reads it back byte for byte and starts the collector. **If you see a `LAYOUT` prompt, check the existing partition layout before continuing.** Backups in `~/.codex-prism/backups/` may contain sensitive information. Keep them private.
 
-After a computer restart or closing the sync terminal, restart the collector from the project directory.
+After closing the sync terminal, you can reconnect manually from the project directory.
 
 ```sh
 python3 install.py sync
 ```
+
+### Start sync at login
+
+To resume sync after restarting your computer, stop the foreground sync with Ctrl+C and enable login sync once.
+
+```sh
+python3 install.py autostart enable
+python3 install.py autostart status
+```
+
+Sync starts immediately in the background and at each sign-in for this user. It waits when the device is unplugged. macOS uses a LaunchAgent. Linux requires a systemd user manager. The job only runs the collector. Keep the project and `.venv` in place. Run `python3 install.py autostart disable` before flashing, restoring or moving the project. [Multiple devices and login sync](docs/install.en.md#start-sync-at-login)
 
 [Full installation guide](docs/install.en.md) · [Restore a backup](docs/install.en.md#restore-a-backup) · [Visual troubleshooting guide](docs/install.en.md#troubleshooting)
 

@@ -3,7 +3,7 @@
 // Clockwise from twelve. Both slot and colour are assigned by ChatSlots.
 const prismChatColors=['#24ffd9','#b175ff','#ffb642','#3dc4ff','#ff4c87','#40ff95','#ff6c20','#757eff'];
 const prismPosition=['上方','右上','右侧','右下','下方','左下','左侧','左上'];
-// The canvas and its Chinese legend use the same geometry and colors.
+// The canvas and its legend use the same geometry and colors.
 // The legend uses a still outline of the same infinity path.
 function infinityPoint(a){return [14.6*Math.sin(a),7.2*Math.sin(2*a)]}
 const prismAction = (() => {
@@ -37,8 +37,13 @@ function alongPath(path,n){
   thinking:mark('思考',2,'#87defe',...[-9,0,9].map(x=>ring(x,0,1.38,5))),
   working:mark('工作中',12,'#b4e9ff',Array.from({length:27},(_,i)=>infinityPoint(tau*i/26)))
  };
- for(const [kind,mark] of Object.entries(actions))mark.kind=kind;
- const unread={...actions.done,label:'已完成未读'};
+ const englishActions={working:'Working',thinking:'Thinking',coding:'Coding',testing:'Testing',
+  waiting:'Question',done:'Done',error:'Error'};
+ for(const [kind,mark] of Object.entries(actions)){
+  mark.kind=kind;
+  mark.en=englishActions[kind]
+ }
+ const unread={...actions.done,label:'已完成未读',en:'Done (unread)'};
  return task=>{
   if(task.state==='done'&&task.unread)return unread;
   if(['waiting','done','error'].includes(task.state))return actions[task.state];
@@ -49,8 +54,6 @@ function alongPath(path,n){
 function createPrism(cv,dates) {
 const root=cv.parentElement,g=cv.getContext('2d',{alpha:false});
 let english=false;
-const englishActions={working:'Working',thinking:'Thinking',coding:'Coding',testing:'Testing',
- waiting:'Question',done:'Done',error:'Error'};
 let job=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;
 let tab=0, quotaValue=null, quotaReset='', countdown='';
 let tokenPanel=null,solo=null,badge=null,waitingElsewhere=false,waitSlot,waitColor;
@@ -1144,7 +1147,7 @@ function renderParticles(){
   if(priorCaption&&trans<.42)caption={...priorCaption,alpha:priorCaption.alpha*(1-ease(trans/.42))};
   if(job===0&&trans>=.46)caption={text:'CODEX',color:palette[ice],alpha:ease((trans-.46)/.54)};
   if(job===2&&trans>=.46)caption={text:(solo.recent?(english?'Recent · ':'刚刚 · '):'')+
-   (english?englishActions[solo.mark.kind]:solo.mark.label),
+   (english?solo.mark.en:solo.mark.label),
    color:solo.mark.color,alpha:ease((trans-.46)/.54)};
   if(badge){
    // Completion never takes a branch away from a live session.
@@ -1341,8 +1344,9 @@ function setWaiting(value,slot,color){
  waitingElsewhere=value;waitSlot=slot;waitColor=color;
  draw()
 }
-function setLanguage(lang){
+function setLanguage(lang,reset=quotaReset){
  english=lang==='en';
+ quotaReset=reset;
  priorCaption=null;
  draw()
 }

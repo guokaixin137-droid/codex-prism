@@ -11,7 +11,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11%2B-ffca72?style=flat-square)](docs/collector.md)
 [![USB](https://img.shields.io/badge/USB-local%20sync-bda5ff?style=flat-square)](docs/collector.md)
 
-[下载双语演示](https://github.com/guokaixin137-droid/codex-prism/releases/latest/download/Codex-Prism-Demo.html)　·　[交给 Codex 安装](#交给-codex-安装)　·　[功能一览](#功能一览)　·　[支持的硬件](#支持的硬件)　·　[手动安装](#手动安装)
+[下载双语演示](https://github.com/guokaixin137-droid/codex-prism/releases/latest/download/Codex-Prism-Demo.html)　·　[交给 Codex 安装](#交给-codex-安装)　·　[功能一览](#功能一览)　·　[成品屏对照](docs/boards.md)　·　[手动安装](#手动安装)
 
 </div>
 
@@ -93,7 +93,7 @@ Codex Prism 是一台放在桌面的 Codex 状态显示器。电脑从本地日�
 
 - **Token 用量**　大数字是当天总量，下面分别为输入和输出。折线覆盖含今天在内的七天。保持倾斜可逐日移动，松开回到今天。图中选中 7 月 12 日，输入 16.56M、输出 1.24M，合计 17.80M。
 - **周额度**　圆环显示剩余比例，数字和关键图标带浅浮雕效果。图中还剩 72%，距离重置还有 3 天 18 小时。数据来自本地额度记录，超过 5 分钟标为 `STALE`，到达重置时间后等待新记录。
-- **统计口径**　按北京时间（UTC+8）切日。输入含缓存输入，输出含推理输出。统计取决于本机可读的日志，周额度单独读取。缺失的数据用横线表示。
+- **统计口径**　按电脑本地时区的午夜切日，跨夏令时按事件当时的时差计算。额度更新时间与下次重置也使用本地时间。输入含缓存输入，输出含推理输出。统计取决于本机可读的日志，周额度单独读取。缺失的数据用横线表示。
 
 ## 浏览器体验
 
@@ -105,9 +105,13 @@ Codex Prism 是一台放在桌面的 Codex 状态显示器。电脑从本地日�
 | 打开方式 | 下载 HTML 后直接打开，或[下载源码](https://github.com/guokaixin137-droid/codex-prism/archive/refs/heads/main.zip)解压并打开 `demo.html` | 在项目目录运行 `python3 install.py preview` |
 | 操作 | 切换中文或英文、选择场景、拖动模拟视差、暂停或播放 | 单击画面或按 Enter、空格翻页，拖动查数，查看节点图例和分组 |
 
-切换演示语言会保留当前场景和播放状态。实时预览和安装器提示目前使用中文，板端状态标签使用英文。
+**语言跟随系统。** 实时预览和安装器在中文系统显示中文，其余环境默认英文。预览右上角可以手动切换语言，不会丢失当前页面、暂停状态和选中的日期。离线演示按浏览器语言启动，板端状态标签保持英文。
+
+在命令中加 `--lang en` 或 `--lang zh` 可指定语言，如 `python3 install.py preview --lang en`。运行 `doctor` 可查看语言和本地时间。更改系统时区后请重启同步和预览，再刷新网页。
 
 ## 支持的硬件
+
+**[先查成品屏和开发板对照表](docs/boards.md)**。覆盖 HoloCubic、微雪、LILYGO、M5Stack 等常见产品，按主控、分辨率、GPIO、USB 和传感器列出移植差异。纳入清单仅供核对型号，不代表可直接刷写。
 
 两套配置都要求 **ESP32-C3、4 MB 闪存、原生 USB 和 SPI ST7789 屏幕**。相同尺寸的棱镜可能有不同的接线，安装前请先核对 [GPIO 接线图和传感器要求](docs/hardware.md)。
 
@@ -120,7 +124,7 @@ Codex Prism 是一台放在桌面的 Codex 状态显示器。电脑从本地日�
 
 ## 手动安装
 
-准备 macOS 或 Linux、Git、Python 3.11 以上（推荐 3.12）和 USB 数据线。暂不支持原生 Windows。首次预览或构建会联网安装依赖，Python 依赖放在项目的 `.venv`。
+准备 macOS 或 Linux、Git、Python 3.11 以上（推荐 3.12）和 USB 数据线。Windows 可以打开离线演示，原生刷写、采集和自启尚未适配。首次预览或构建会联网安装依赖，Python 依赖放在项目的 `.venv`。
 
 ```sh
 git clone https://github.com/guokaixin137-droid/codex-prism.git
@@ -137,11 +141,22 @@ python3 install.py install --profile prism50
 
 安装器检查芯片和闪存，要求核对目标，备份并验证整板，再写入和逐字节回读。成功后自动启动采集器。**遇到 `LAYOUT` 提示时，先核对原设备的分区布局。** 备份在 `~/.codex-prism/backups/`，可能包含敏感信息，请勿上传。
 
-重启电脑或关闭同步窗口后，回到项目目录重新运行采集器即可。
+关闭同步窗口后，可回到项目目录手动重连。
 
 ```sh
 python3 install.py sync
 ```
+
+### 登录后自动同步
+
+想让棱镜在重启后自动恢复同步，先按 Ctrl+C 退出手动同步，再执行一次启用命令。
+
+```sh
+python3 install.py autostart enable
+python3 install.py autostart status
+```
+
+启用后立即在后台同步，以后随当前用户登录自动启动。未接设备时会等待。macOS 使用 LaunchAgent，Linux 需要 systemd 用户服务。服务只运行采集器。请保留项目和 `.venv` 的原路径，刷写、恢复或迁移前用 `python3 install.py autostart disable` 停用。[多设备与自启说明](docs/install.md#登录后自动同步)
 
 [详细安装步骤](docs/install.md) · [恢复同一设备的备份](docs/install.md#恢复备份) · [USB WAIT、NO DATA 和同步排障图](docs/install.md#常见问题)
 

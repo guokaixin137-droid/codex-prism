@@ -13,6 +13,9 @@ header{margin:0 3px 15px}
 h1{display:flex;align-items:center;gap:10px;margin:0;font-size:17px;font-weight:550}
 h1 b{font:600 18px monospace;color:#a4dcff}
 #health{font-size:12px;color:#bcc4d2}
+#lang{padding:5px 12px;border:1px solid #ffffff29;color:#cbe6ff}
+#lang:hover{background:#273342}
+@media(max-width:560px){#health{order:3;width:100%}}
 #health::before{content:"";display:inline-block;width:7px;height:7px;border-radius:100%;background:#f2b557;margin-right:8px}
 #health.ok::before{background:#64ecc7;box-shadow:0 0 10px #62ebbf77}
 article{background:#15161e;border:1px solid #ffffff14;border-radius:20px;overflow:hidden}
@@ -51,7 +54,11 @@ strong{font-size:16px;font-weight:550}
 @media(max-width:500px){main{padding:9px}footer{padding:12px 14px}button{min-height:44px;padding:6px 10px;font-size:12px}h1{font-size:15px}}
 </style>
 <main>
- <header><h1><b aria-hidden="true">&gt;_</b> Codex 实时棱镜</h1><span id="health">正在读取本机状态</span></header>
+ <header>
+  <h1><b aria-hidden="true">&gt;_</b><span id="title">Codex 实时棱镜</span></h1>
+  <span id="health">正在读取本机状态</span>
+  <button id="lang" type="button" lang="en">English</button>
+ </header>
  <article>
   <section>
    <canvas aria-label="实时工作状态" aria-describedby="guide" role="button" tabindex="0"></canvas>
@@ -64,13 +71,16 @@ strong{font-size:16px;font-weight:550}
    <button type="button" id="group" hidden>下一组</button>
    <small id="note"></small>
   </footer>
-  <nav aria-label="显示内容">
+  <nav id="tabs" aria-label="显示内容">
    <button type="button" data-scope="chats" aria-pressed="true">Home</button>
    <button type="button" data-scope="tokens" aria-pressed="false">Token 用量</button>
    <button type="button" data-scope="quota" aria-pressed="false">额度</button>
   </nav>
  </article>
- <div class="guide" id="guide"><span><b>单击画面</b>切换到下一页</span><span><b>拖动</b>模拟倾斜</span></div>
+ <div class="guide" id="guide">
+  <span><b id="tap">单击画面</b> <span id="tapHelp">切换到下一页</span></span>
+  <span><b id="drag">拖动</b> <span id="dragHelp">模拟倾斜</span></span>
+ </div>
 </main>
 <script src="scene.js"></script>
 <script src="live.js"></script>

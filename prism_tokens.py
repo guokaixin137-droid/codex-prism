@@ -15,7 +15,6 @@ import threading
 import time
 
 
-TZ = timezone(timedelta(hours=8))
 POLL = 5
 MAX_AGE = 180
 FIRST_SCAN_TIMEOUT = 120
@@ -23,6 +22,7 @@ UPDATE_TIMEOUT = 20
 STOP_GRACE = 1
 MAX_REPLY = 2048
 HERE = Path(__file__).resolve()
+LOCALTIME = Path("/etc/localtime")
 LOADING = {"ok": False, "loading": True, "stale": False}
 ERROR = {"ok": False, "loading": False, "stale": False, "error": "暂时无法读取本机 Token 记录"}
 
@@ -64,12 +64,12 @@ def _breakdown(week, inputs, outputs):
 def _project(report, now):
     if report.get("available") is not True:
         return ERROR
-    dates = _dates(now.astimezone(TZ).date(), 365)
+    dates = _dates(now.astimezone().date(), 365)
     daily = report["statistics"]["history"]["days"]
     totals = [daily[day]["total"] for day in dates]
     if any(type(n) is not int or n < 0 for n in totals):
         return ERROR
-    # Use the same deduplicated Shanghai-day buckets as the totals. Input
+    # Use the same deduplicated local calendar days as the totals. Input
     # already includes cached tokens and output includes reasoning tokens.
     recent = [daily[day] for day in dates[-7:]]
     week = totals[-7:]
@@ -114,7 +114,7 @@ def _clean(sample, now):
             or any(type(n) is not int or n < 0 or n >= 2**53 for n in week)
             or not isinstance(levels, str) or len(levels) != 365 or set(levels) - set("01234567")):
         return ERROR.copy()
-    days = _dates(datetime.fromtimestamp(now, TZ).date(), 7)
+    days = _dates(datetime.fromtimestamp(now).date(), 7)
     if sample.get("days") != days or not -5 <= now - stamp < MAX_AGE:
         return LOADING.copy()
     inputs, outputs = _breakdown(week, sample.get("inputs"), sample.get("outputs"))
@@ -124,9 +124,16 @@ def _clean(sample, now):
 
 
 def _cache_dir(root):
-    key = hashlib.sha256(os.fsencode(root)).hexdigest()[:20]
-    # Keep the standalone collector separate from earlier local-only builds.
-    folder = Path(tempfile.gettempdir()) / f"codex-prism-tokens-{os.getuid()}-{key}-v3"
+    # Processes using the same Codex home can have different local calendars.
+    # A UTC offset alone cannot distinguish zones with different DST rules.
+    try:
+        info = LOCALTIME.stat()
+        system_zone = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+    except OSError:
+        system_zone = (time.tzname, time.timezone, time.altzone)
+    zone = (os.environ.get("TZ"), os.environ.get("TZDIR"), system_zone)
+    key = hashlib.sha256(os.fsencode(root) + b"\0" + repr(zone).encode()).hexdigest()[:20]
+    folder = Path(tempfile.gettempdir()) / f"codex-prism-tokens-{os.getuid()}-{key}-v4"
     folder.mkdir(mode=0o700, exist_ok=True)
     s = folder.lstat()
     if not stat.S_ISDIR(s.st_mode) or s.st_uid != os.getuid() or s.st_mode & 0o077:

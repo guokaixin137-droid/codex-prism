@@ -7,6 +7,7 @@ import sys
 import time
 import webbrowser
 
+from prism_locale import tr
 from prism_tasks import PrismTasks
 from prism_quota import PrismQuota
 from prism_tokens import PrismTokens
@@ -87,6 +88,11 @@ def _snapshot(route, stats):
     return {**data, **hint}
 
 
+def preview_html():
+    html = (HERE / "prism_live.html").read_text(encoding="utf-8")
+    return html.replace('<html lang="zh-CN">', tr('<html lang="zh-CN">', '<html lang="en">'), 1).encode()
+
+
 def make_server():
     feed = HomeFeed(PrismTasks())
     quota = PrismQuota()
@@ -96,7 +102,7 @@ def make_server():
     stats = {"quota": quota.snapshot, "tokens": tokens.snapshot, "chats": feed.snapshot}
     prefix = "/" + secrets.token_urlsafe(18) + "/"
     resources = {
-        "": ("text/html", (HERE / "prism_live.html").read_bytes()),
+        "": ("text/html", preview_html()),
         "scene.js": ("text/javascript", (HERE / "prism_scene.js").read_bytes()),
         "live.js": ("text/javascript", (HERE / "prism_live.js").read_bytes()),
     }
@@ -155,7 +161,9 @@ if __name__ == "__main__":
         print(server.url, flush=True)
         if "--no-open" not in sys.argv:
             webbrowser.open(server.url)
-        print("本机只读预览已开启。按 Control+C 退出，关闭预览页两分钟后会自动退出。", flush=True)
+        print(tr("本机只读预览已开启。按 Control+C 退出，关闭预览页两分钟后会自动退出。",
+                 "Local read-only preview is running. Press Ctrl+C to stop. "
+                 "The server stops two minutes after the last page closes."), flush=True)
         try:
             while time.monotonic() - server.last_view < 120:
                 server.handle_request()

@@ -1,5 +1,7 @@
 """Protocol and discovery tests using synthetic data and mock I/O only."""
 from contextlib import nullcontext
+import os
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -28,6 +30,19 @@ def device(path, vendor=0x303a, product=0x1001):
 
 
 class BridgeTests(unittest.TestCase):
+    def use_zone(self, zone):
+        self.addCleanup(time.tzset)
+        self.enterContext(patch.dict(os.environ, TZ=zone))
+        time.tzset()
+
+    def test_local_clock_uses_each_instants_utc_offset(self):
+        self.use_zone("EST5EDT,M3.2.0,M11.1.0")
+        self.assertEqual(bridge._stamp("2026-03-08T06:59:00Z", "%H%M"), "0159")
+        self.assertEqual(bridge._stamp("2026-03-08T07:01:00Z", "%H%M"), "0301")
+        self.assertEqual(bridge._stamp("2027-01-01T01:00:00Z", "%m%d%H%M"), "12312000")
+        self.assertEqual(bridge._stamp("2026-11-01T05:30:00Z", "%H%M"), "0130")
+        self.assertEqual(bridge._stamp("2026-11-01T06:30:00Z", "%H%M"), "0130")
+
     def make_feed(self, *polls):
         with patch("prism_bridge.PrismTasks"), patch("prism_bridge.PrismQuota"), \
                 patch("prism_bridge.PrismTokens"):
@@ -279,6 +294,7 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(bridge._tokens({"loading": True}, True, True), "0 L")
 
     def test_countdown_uses_live_clock_and_final_month_across_new_year(self):
+        self.use_zone("UTC-8")
         quota = dict(ok=True, status="stale", observedAt="2026-12-27T23:08:02Z", windows=[
             dict(windowMinutes=10080, status="observed", remainingPercent=30,
                  resetsAt="2027-01-01T00:00:01Z")])
@@ -295,6 +311,7 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(bridge._tokens({"loading": True}, True), "0 L")
 
     def test_actions_quotas_and_privacy(self):
+        self.use_zone("UTC-8")
         chats = snapshot("coding", "search", "testing", "docs", "thinking",
                          "collab", "tool", "unrecognized")
         chats["tasks"][0]["state"] = "waiting"

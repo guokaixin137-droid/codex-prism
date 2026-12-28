@@ -4,18 +4,32 @@
 
 [Project home](../README.en.md) · [Install and restore](install.en.md) · [Hardware guide](hardware.en.md)
 
-Run `python3 install.py sync` to send local Codex activity to your prism. To see the same data in a browser without a board, run `python3 install.py preview`. Both commands read local records directly. You don't need a separate dashboard, a cloud service or an API key.
+Run `python3 install.py sync` to send local Codex activity to your prism. To start the collector automatically when you sign in, see [Start sync at login](install.en.md#start-sync-at-login). To see the same data in a browser without a board, run `python3 install.py preview`. Both commands read local records directly. You don't need a separate dashboard, a cloud service or an API key.
 
 ## Check the live browser view
 
-![Live preview with sample chats. Coding at the top, testing on the right, unread completion at the bottom and a question on the left.](media/live.png)
+The preview follows your computer's language by default. It opens in Chinese on Chinese-language systems and in English otherwise. Select **English** or **中文** in the upper right to switch the interface and legend while keeping the current tab and selected date.
 
-The live preview uses Chinese labels. In this example, the legend matches each node by direction, color and icon. Two chats are active, one needs an answer and one has an unread result. The preview omits chat titles and message text.
+To choose the starting language, run `python3 install.py preview --lang en` or `python3 install.py preview --lang zh`. You can also set the `CODEX_PRISM_LANG` environment variable to `en` for English, `zh` for Chinese or `auto` to follow your system again.
 
-- Click the scene, focus the canvas and press Enter or Space, or pick a tab at the bottom.
-- Drag on Home to simulate parallax. When there are more than eight chats, use **下一组** (next group). The pause button only pauses the animation.
-- Select a date on the Token chart, or drag sideways and hold to step through the week. Drag on the quota page for a reset countdown. Release to return to the default readout.
-- Home refreshes about every two seconds. **刚刚** marks recent activity. The idle preview server exits two minutes after the last page closes.
+![Live preview with sample chats. Coding at the top, testing on the right, unread completion at the bottom and a question on the left.](media/live.en.png)
+
+This example shows four simulated chats. The `</>` at the top means **Coding**, the flask on the right means **Testing**, the check mark at the bottom means **Done (unread)** and the question mark on the left means a chat needs your reply. An infinity symbol means **Working** and three dots mean **Thinking**. The legend matches each node by position and color without revealing chat titles or messages. **Recent** highlights a brief action that just happened.
+
+- Click the scene or focus the canvas and press Enter or Space to cycle through **Home**, **Tokens** and **Weekly quota**. You can also choose a tab at the bottom.
+- On **Home**, drag to simulate tilting the prism. Release to center it. With more than eight chats, select **Next group** to see the others. An indicator alerts you to pending replies even when you're viewing another group or tab.
+- On **Tokens**, select a date to see that day's total, input and output. Drag left and hold to step back from yesterday, or drag right to start at the earliest day and step forward. Release to return to today.
+- **Weekly quota** shows the percentage remaining. If a reset time is available, drag and hold to see the countdown. Release to restore the usual reading.
+
+Home refreshes about every two seconds. **Pause** freezes the animation while data continues to update. After you close all preview tabs, the server exits after two minutes of inactivity.
+
+## Local time and day boundaries
+
+The collector groups usage by your computer's time zone. Each day starts at local midnight, and the seven-day chart includes today. Each record uses the offset in effect when it was recorded. A day can span 23 or 25 hours where daylight saving time applies. When the clocks go back, separate events in both occurrences of the repeated hour count toward that day's total.
+
+The computer converts quota update and reset times for the prism. The preview formats those times in the browser's local time zone. If you set `TZ` in the terminal, run `python3 install.py doctor` and compare its local time and UTC offset with your browser's.
+
+**After changing the system time zone, restart any running sync and preview services, then open the new preview URL.** The collector regroups the logs for the new time zone. There's no need to reflash the board. If only the browser's time zone changed, refresh the preview page.
 
 ## Data sources
 
@@ -38,7 +52,7 @@ When one of those chats finishes, its node shows a check mark until you read the
 
 ### Token usage
 
-The seven-day chart includes today. Each day starts at midnight UTC+8. For each log and day, the collector prefers `token_usage_record`. Otherwise it uses individual counts or changes in cumulative totals from `token_count`. It removes duplicates by response ID, falling back to timestamp and usage when an ID is missing.
+For each log and day, the collector prefers `token_usage_record`. Otherwise it uses individual counts or changes in cumulative totals from `token_count`. It removes duplicates by response ID, falling back to timestamp and usage when an ID is missing.
 
 Input already includes cached input, and output includes reasoning tokens. The collector counts each only once. When only a total is available, unknown input or output values stay blank. The totals reflect readable local history and may differ from the billing page.
 
@@ -46,7 +60,7 @@ The [background process](../prism_tokens.py) refreshes every five seconds. Allow
 
 ### Weekly quota
 
-The display shows the remaining percentage and reset time from the latest valid reading. Times are shown in UTC+8. Readings older than five minutes are marked stale. Once the reset time passes, the display waits for a new reading. Updates depend on new local logs. The collector neither sends model requests to refresh the quota nor estimates the percentage from token totals.
+The display shows the remaining percentage and reset time from the latest valid reading. Readings older than five minutes are marked stale. Once the reset time passes, the display waits for a new reading. Updates depend on new local logs. The collector neither sends model requests to refresh the quota nor estimates the percentage from token totals.
 
 ## Data flow and privacy
 

@@ -9,7 +9,6 @@ from pathlib import Path
 from prism_rollouts import open_rollout, resolve_rollout
 
 MAX_RECORD = 2 * 1024 * 1024
-TZ = timezone(timedelta(hours=8))
 ZERO = (0, 0, 0)
 
 
@@ -20,9 +19,9 @@ def timestamp(raw):
         when = datetime.fromisoformat(raw.replace("Z", "+00:00"))
         if when.tzinfo is None:
             return None
-        when.astimezone(TZ)  # also reject values outside the local calendar
+        when.astimezone()  # also reject values outside the local calendar
         return when.astimezone(timezone.utc)
-    except (OverflowError, ValueError):
+    except (OSError, OverflowError, ValueError):
         return None
 
 
@@ -119,7 +118,9 @@ class _Log:
             # Forked sessions can replay prior records with the original time.
             key = ("event", when, usage)
         digest = hashlib.blake2s(repr(key).encode(), digest_size=16).digest()
-        bucket.setdefault(digest, (when.astimezone(TZ).date().isoformat(), usage))
+        # Apply the system's offset at this instant, including historical DST.
+        # The deduplication key above stays in UTC through repeated local hours.
+        bucket.setdefault(digest, (when.astimezone().date().isoformat(), usage))
 
     def records(self):
         yield from self.responses.items()
@@ -179,7 +180,7 @@ class UsageIndex:
 
     def collect(self, now):
         paths = set(self._paths())
-        today = now.astimezone(TZ).date()
+        today = now.astimezone().date()
         if self.today != today:
             self.days = None
         for path in self.logs.keys() - paths:

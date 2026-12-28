@@ -2,7 +2,7 @@
 
 [简体中文](hardware.md) · **English**
 
-[Project home](../README.en.md) · [Hardware profiles](../CodexPrism/Hardware.h) · [Build environments](../platformio.ini)
+[Project home](../README.en.md) · [Compare boards and displays](boards.en.md) · [Hardware profiles](../CodexPrism/Hardware.h) · [Build environments](../platformio.ini)
 
 Both profiles target an **ESP32-C3 with 4 MB of flash, native USB serial and an SPI ST7789 display**. Check the chip, display controller, pinout and input method before choosing a profile. Enclosure size alone cannot establish compatibility.
 

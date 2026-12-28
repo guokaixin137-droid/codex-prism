@@ -1,7 +1,7 @@
 """macOS/Linux → Codex Prism USB bridge. Only the board's periodic READY line solicits data."""
 import argparse
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 import fcntl
 import math
 import os
@@ -14,6 +14,7 @@ import sys
 import termios
 import time
 
+from prism_locale import tr
 from prism_quota import PrismQuota
 from prism_tasks import PrismTasks
 from prism_tokens import PrismTokens, _breakdown
@@ -40,7 +41,6 @@ RESULTS = {"done": "D", "error": "E"}
 BADGES = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 EVENT_TTL = 4
 MAX_SEQ = 2147483647
-TZ = timezone(timedelta(hours=8))
 ACTIONS = dict(coding="C", search="S", testing="T", docs="D", thinking="H",
                collab="A", tool="U", working="R", waiting="W")
 ACTIONS3 = dict(coding="C", testing="T", thinking="H", working="R", waiting="W")
@@ -83,7 +83,7 @@ def _tasks(nodes, actions=ACTIONS, badges=False):
 def _stamp(raw, pattern):
     try:
         stamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-        return stamp.astimezone(TZ).strftime(pattern) if stamp.tzinfo else "-"
+        return stamp.astimezone().strftime(pattern) if stamp.tzinfo else "-"
     except (ValueError, AttributeError, TypeError, OverflowError):
         return "-"
 
@@ -304,9 +304,9 @@ def choose_port(ports, requested):
     if requested:
         ports.intersection_update([requested])
     if not ports:
-        raise ConnectionError("未找到指定的 ESP32-C3 USB 串口")
+        raise ConnectionError(tr("未找到指定的 ESP32-C3 USB 串口", "No matching native ESP32-C3 USB port found"))
     if len(ports) != 1:
-        raise ConnectionError("找到多个 ESP 串口，请用 --port 指定棱镜")
+        raise ConnectionError(tr("找到多个 ESP 串口，请用 --port 指定棱镜", "Multiple ESP devices found. Select the prism with --port"))
     return ports.pop()
 
 
@@ -316,7 +316,7 @@ def check_port(port):
         aliases = [port.replace("/cu.", "/tty.")] if "/cu." in port else []
         busy = subprocess.run([lsof, "-t", port, *aliases], capture_output=True, timeout=5)
         if busy.stdout:
-            raise ConnectionError("串口正在使用，请先关闭其他串口程序")
+            raise ConnectionError(tr("串口正在使用，请先停用自启或关闭其他串口程序", "Serial port in use. Disable login sync or close the other serial program first"))
 
 
 @contextmanager
@@ -344,34 +344,37 @@ def wait_line(fd, expected):
             break
         chunk = os.read(fd, 1024)
         if not chunk:
-            raise ConnectionError("棱镜已断开")
+            raise ConnectionError(tr("棱镜已断开", "Prism disconnected"))
         *lines, buf = (buf + chunk).split(b"\n")
         if any(b"CyberAquarium" in line for line in lines):
-            raise ConnectionError("检测到鱼缸旧固件，未发送数据")
+            raise ConnectionError(tr("检测到鱼缸旧固件，未发送数据", "Legacy aquarium firmware detected. No data sent"))
         for line in choices:
             if line in lines or line+b"\r" in lines:
                 return line
         if len(buf) > 1024:
             buf = b"!"  # discard this line through its next newline
     if choices[0] in GREETINGS:
-        raise TimeoutError("未收到棱镜 READY，未发送数据")
-    raise TimeoutError("已发送，未收到 " + choices[0].decode("ascii"))
+        raise TimeoutError(tr("未收到棱镜 READY，未发送数据", "No READY greeting from the prism. No data sent"))
+    raise TimeoutError(tr("已发送，未收到 ", "Sent but no reply matching ") + choices[0].decode("ascii"))
 
 
 def send(fd, data):
     while data:
         if not select.select([], [fd], [], 1)[1]:
-            raise TimeoutError("发送超时")
+            raise TimeoutError(tr("发送超时", "Timed out sending a frame"))
         count = os.write(fd, data)
         if not count:
-            raise ConnectionError("棱镜已断开")
+            raise ConnectionError(tr("棱镜已断开", "Prism disconnected"))
         data = data[count:]
 
 
 def run(port=None, once=False):
     previous = None
     feed = Feed()
-    print("正在寻找 Codex 棱镜。保持窗口打开以同步，按 Control+C 停止。", flush=True)
+    if os.environ.get("CODEX_PRISM_LOGIN") == "1":
+        print(tr("登录同步已启动，等待棱镜接入。", "Login sync started. Waiting for the prism."), flush=True)
+    else:
+        print(tr("正在寻找 Codex 棱镜。保持窗口打开以同步，按 Control+C 停止。", "Looking for Codex Prism. Keep this window open to sync. Press Ctrl+C to stop."), flush=True)
     while True:
         try:
             device = discover(port)
@@ -394,7 +397,7 @@ def run(port=None, once=False):
                             # event id, but always send the freshest state.
                             missed += 1
                             if missed >= 3:
-                                raise TimeoutError("连续三次未收到 " + ack.decode("ascii"))
+                                raise TimeoutError(tr("连续三次未收到 ", "Three consecutive polls without ") + ack.decode("ascii"))
                             continue
                         missed = 0
                         feed.ack()
@@ -404,7 +407,7 @@ def run(port=None, once=False):
                         print(ack.decode("ascii"), flush=True)
                         return 0
                     if previous != device:
-                        print(f"已连接 {device}，正在同步 Home、Token 用量和周额度。", flush=True)
+                        print(tr(f"已连接 {device}，正在同步 Home、Token 用量和周额度。", f"Connected to {device}. Syncing Home, tokens and weekly quota."), flush=True)
                         previous = device
                     # Allow upgrades if the port first opened midway through
                     # a poll, without falling back until the next connection.
@@ -414,7 +417,7 @@ def run(port=None, once=False):
             feed.reset_link()
             reason = str(exc)
             if previous != reason:
-                print(reason + ("" if once else "，等待重新连接。"), flush=True)
+                print(reason + ("" if once else tr("，等待重新连接。", ". Waiting to reconnect.")), flush=True)
                 previous = reason
             if once:
                 return 1
@@ -422,9 +425,9 @@ def run(port=None, once=False):
 
 
 if __name__ == "__main__":
-    args = argparse.ArgumentParser(description="通过 USB 同步 Codex 工作状态、周额度和 Token 用量")
-    args.add_argument("--port", help="指定 ESP32-C3 串口，例如 /dev/ttyACM0")
-    args.add_argument("--once", action="store_true", help="收到握手后仅发送一帧")
+    args = argparse.ArgumentParser(description=tr("通过 USB 同步 Codex 工作状态、周额度和 Token 用量", "Sync Codex activity, weekly quota and token usage over USB"))
+    args.add_argument("--port", help=tr("指定 ESP32-C3 串口，例如 /dev/ttyACM0", "ESP32-C3 serial port, e.g. /dev/ttyACM0"))
+    args.add_argument("--once", action="store_true", help=tr("收到握手后仅发送一帧", "Send a single frame after the handshake"))
     options = args.parse_args()
     try:
         sys.exit(run(options.port, options.once))
