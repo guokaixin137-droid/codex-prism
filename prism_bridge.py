@@ -1,8 +1,7 @@
-"""macOS/Linux → Codex Prism USB bridge. Only the board's periodic READY line solicits data."""
+"""macOS/Linux/Windows → Codex Prism. Only the board's periodic READY line solicits data."""
 import argparse
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
-import fcntl
 import math
 import os
 import re
@@ -11,9 +10,9 @@ import shutil
 import select
 import subprocess
 import sys
-import termios
 import time
 
+from prism_local import local_time
 from prism_locale import tr
 from prism_quota import PrismQuota
 from prism_tasks import PrismTasks
@@ -83,7 +82,7 @@ def _tasks(nodes, actions=ACTIONS, badges=False):
 def _stamp(raw, pattern):
     try:
         stamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-        return stamp.astimezone().strftime(pattern) if stamp.tzinfo else "-"
+        return local_time(stamp).strftime(pattern) if stamp.tzinfo else "-"
     except (ValueError, AttributeError, TypeError, OverflowError):
         return "-"
 
@@ -288,12 +287,20 @@ def _registry_nodes(tree):
     return roots
 
 
+_COM_PORT = re.compile(r"COM[1-9][0-9]*", re.ASCII | re.IGNORECASE)
+
+
 def discover(requested):
-    if sys.platform.startswith("linux"):
+    if sys.platform == "win32" or sys.platform.startswith("linux"):
         from serial.tools.list_ports import comports
-        ports = {p.device for p in comports()
-                 if (p.vid, p.pid) == (0x303A, 0x1001)
-                 and re.fullmatch(r"/dev/ttyACM\d+", p.device)}
+        native = (p.device for p in comports() if (p.vid, p.pid) == (0x303A, 0x1001))
+        if sys.platform == "win32":
+            if requested is not None:
+                check_port(requested)
+                requested = requested.upper()
+            ports = {name.upper() for name in native if name and _COM_PORT.fullmatch(name)}
+        else:
+            ports = {name for name in native if name and re.fullmatch(r"/dev/ttyACM\d+", name)}
         return choose_port(ports, requested)
     tree = subprocess.check_output(["/usr/sbin/ioreg", "-r", "-l", "-w", "0", "-c", "IOUSBHostDevice"],
                                    timeout=5)
@@ -311,6 +318,11 @@ def choose_port(ports, requested):
 
 
 def check_port(port):
+    if sys.platform == "win32":
+        # The Windows serial driver enforces exclusive access when opened.
+        if not isinstance(port, str) or not _COM_PORT.fullmatch(port):
+            raise ConnectionError(tr("请输入 Windows 串口名，例如 COM12", "Use a Windows port name such as COM12"))
+        return
     lsof = shutil.which("lsof")
     if lsof:
         aliases = [port.replace("/cu.", "/tty.")] if "/cu." in port else []
@@ -322,6 +334,22 @@ def check_port(port):
 @contextmanager
 def serial_port(port):
     check_port(port)
+    if sys.platform == "win32":
+        from serial import Serial
+        try:
+            # pySerial expands COM10+ to Win32 device paths internally.
+            usb = Serial(port.upper(), 115200, timeout=0.1, write_timeout=1, exclusive=True)
+        except OSError as exc:
+            raise ConnectionError(tr(f"无法打开 {port}，请检查连接并关闭占用串口的程序",
+                                     f"Cannot open {port}. Check the cable and close other serial programs")) from exc
+        try:
+            yield usb
+        finally:
+            usb.close()
+        return
+
+    import fcntl
+    import termios
     fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK | os.O_NOFOLLOW)
     try:
         fcntl.ioctl(fd, termios.TIOCEXCL)
@@ -331,6 +359,8 @@ def serial_port(port):
         attrs[6][termios.VMIN], attrs[6][termios.VTIME] = 1, 0
         termios.tcsetattr(fd, termios.TCSAFLUSH, attrs)
         yield fd
+    except termios.error as exc:
+        raise ConnectionError(str(exc)) from exc
     finally:
         os.close(fd)
 
@@ -340,11 +370,18 @@ def wait_line(fd, expected):
     deadline = time.monotonic() + 7
     buf = b""
     while time.monotonic() < deadline:
-        if not select.select([fd], [], [], max(0, deadline-time.monotonic()))[0]:
-            break
-        chunk = os.read(fd, 1024)
-        if not chunk:
-            raise ConnectionError(tr("棱镜已断开", "Prism disconnected"))
+        if isinstance(fd, int):
+            if not select.select([fd], [], [], max(0, deadline-time.monotonic()))[0]:
+                break
+            chunk = os.read(fd, 1024)
+            if not chunk:
+                raise ConnectionError(tr("棱镜已断开", "Prism disconnected"))
+        else:
+            # Windows select() only handles sockets. A short serial timeout
+            # can be empty between fragments of one READY or ACK line.
+            chunk = fd.read(min(1024, fd.in_waiting or 1))
+            if not chunk:
+                continue
         *lines, buf = (buf + chunk).split(b"\n")
         if any(b"CyberAquarium" in line for line in lines):
             raise ConnectionError(tr("检测到鱼缸旧固件，未发送数据", "Legacy aquarium firmware detected. No data sent"))
@@ -360,15 +397,25 @@ def wait_line(fd, expected):
 
 def send(fd, data):
     while data:
-        if not select.select([], [fd], [], 1)[1]:
-            raise TimeoutError(tr("发送超时", "Timed out sending a frame"))
-        count = os.write(fd, data)
+        if isinstance(fd, int):
+            if not select.select([], [fd], [], 1)[1]:
+                raise TimeoutError(tr("发送超时", "Timed out sending a frame"))
+            count = os.write(fd, data)
+        else:
+            count = fd.write(data)
         if not count:
             raise ConnectionError(tr("棱镜已断开", "Prism disconnected"))
         data = data[count:]
 
 
 def run(port=None, once=False):
+    if sys.platform == "win32" and port is not None:
+        # Reconnecting can find an unplugged board, never a malformed name.
+        try:
+            check_port(port)
+        except ConnectionError as exc:
+            print(exc, file=sys.stderr, flush=True)
+            return 1
     previous = None
     feed = Feed()
     if os.environ.get("CODEX_PRISM_LOGIN") == "1":
@@ -413,7 +460,7 @@ def run(port=None, once=False):
                     # a poll, without falling back until the next connection.
                     choices = GREETINGS[:GREETINGS.index(ready)+1] if ready in REPLIES else GREETINGS
                     ready = wait_line(fd, choices)
-        except (OSError, termios.error, subprocess.SubprocessError) as exc:
+        except (OSError, subprocess.SubprocessError) as exc:
             feed.reset_link()
             reason = str(exc)
             if previous != reason:
@@ -426,7 +473,7 @@ def run(port=None, once=False):
 
 if __name__ == "__main__":
     args = argparse.ArgumentParser(description=tr("通过 USB 同步 Codex 工作状态、周额度和 Token 用量", "Sync Codex activity, weekly quota and token usage over USB"))
-    args.add_argument("--port", help=tr("指定 ESP32-C3 串口，例如 /dev/ttyACM0", "ESP32-C3 serial port, e.g. /dev/ttyACM0"))
+    args.add_argument("--port", help=tr("指定 ESP32-C3 串口，例如 COM12 或 /dev/ttyACM0", "ESP32-C3 serial port, e.g. COM12 or /dev/ttyACM0"))
     args.add_argument("--once", action="store_true", help=tr("收到握手后仅发送一帧", "Send a single frame after the handshake"))
     options = args.parse_args()
     try:

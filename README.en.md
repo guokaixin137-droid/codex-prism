@@ -10,6 +10,7 @@
 [![ESP32-C3](https://img.shields.io/badge/ESP32--C3-4%20MB-67c8ff?style=flat-square)](docs/hardware.en.md)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-ffca72?style=flat-square)](docs/collector.en.md)
 [![USB](https://img.shields.io/badge/USB-local%20sync-bda5ff?style=flat-square)](docs/collector.en.md)
+[![Windows 10/11](https://img.shields.io/badge/Windows_10%2F11-preview-67c8ff?style=flat-square)](docs/install.en.md#windows)
 
 [Download the bilingual demo](https://github.com/guokaixin137-droid/codex-prism/releases/latest/download/Codex-Prism-Demo.html)　·　[Install with Codex](#install-with-codex)　·　[Features](#features)　·　[Board comparison](docs/boards.en.md)　·　[Manual setup](#manual-setup)
 
@@ -124,7 +125,20 @@ Both profiles require an **ESP32-C3 with 4 MB flash, native USB and an SPI ST778
 
 ## Manual setup
 
-Use macOS or Linux, Git, Python 3.11 or newer (3.12 recommended) and a USB data cable. The offline demo works on Windows. Native flashing, collection and login sync on Windows are not supported yet. The first preview or build downloads dependencies and installs Python packages in the project's `.venv`.
+Use Windows 10/11 x64, macOS or Linux with Python 3.11+ (3.12 recommended) and a USB data cable. Use Git or extract the [source archive](https://github.com/guokaixin137-droid/codex-prism/archive/refs/heads/main.zip). The first preview or build downloads dependencies into the project's `.venv`.
+
+**Windows · [PowerShell setup](docs/install.en.md#windows)**
+
+```powershell
+git clone https://github.com/guokaixin137-droid/codex-prism.git
+Set-Location .\codex-prism
+.\install.ps1 doctor
+.\install.ps1 preview
+```
+
+Press Ctrl+C to exit. If your prism already runs the P8 firmware, use `.\install.ps1 sync` without reflashing. Windows support is in preview. Native Windows USB, flashing and login sync still need hardware validation. For the commands below, replace `python3 install.py` with `.\install.ps1`. If scripts are restricted, use `py -3.12 .\install.py`.
+
+**macOS / Linux**
 
 ```sh
 git clone https://github.com/guokaixin137-droid/codex-prism.git
@@ -156,7 +170,7 @@ python3 install.py autostart enable
 python3 install.py autostart status
 ```
 
-Sync starts immediately in the background and at each sign-in for this user. It waits when the device is unplugged. macOS uses a LaunchAgent. Linux requires a systemd user manager. The job only runs the collector. Keep the project and `.venv` in place. Run `python3 install.py autostart disable` before flashing, restoring or moving the project. [Multiple devices and login sync](docs/install.en.md#start-sync-at-login)
+Sync starts immediately in the background and at each sign-in for this user. It waits when the device is unplugged. Windows uses Task Scheduler for the current user. macOS uses a LaunchAgent. Linux requires a systemd user manager. The job only runs the collector. Keep the project and `.venv` in place. Run `python3 install.py autostart disable` before flashing, restoring or moving the project. [Multiple devices and login sync](docs/install.en.md#start-sync-at-login)
 
 [Full installation guide](docs/install.en.md) · [Restore a backup](docs/install.en.md#restore-a-backup) · [Visual troubleshooting guide](docs/install.en.md#troubleshooting)
 
@@ -178,7 +192,7 @@ The device requests updates roughly every two seconds. Token totals refresh abou
 - **Board or display**　Copy a [hardware profile](CodexPrism/Hardware.h) and [PlatformIO environment](platformio.ini). Set the pins, orientation, motion sensor and bus speeds. Other chips and display controllers may require driver and installer changes.
 - **Animation**　Start with the [firmware renderer](CodexPrism/PrismArt.h), [Home transitions](CodexPrism/HomeMotion.h) and [browser scene](prism_scene.js).
 - **Data source**　See the [USB bridge](prism_bridge.py), [firmware parser](CodexPrism/StatusFrame.h) and [protocol tests](test_prism_bridge.py).
-- **Local checks**　With Python dependencies, Node.js 22 and a C++11 compiler installed, run `sh tools/check.sh`. The tests use synthetic logs and in-memory frames without flashing hardware. Build the offline demo with `python3 tools/package_demo.py > Codex-Prism-Demo.html`.
+- **Local checks**　On Windows with Python and Node.js 22, run [`.\tools\check-windows.ps1`](tools/check-windows.ps1) to build both profiles and test the preview and simulated serial connection. On macOS or Linux with Python dependencies, Node.js 22 and a C++11 compiler installed, run `sh tools/check.sh`. The tests use synthetic logs and in-memory frames without flashing hardware. Build the offline demo with `python3 tools/package_demo.py > Codex-Prism-Demo.html`.
 
 Hardware profiles and testing notes are welcome. Include the chip, display, wiring, sensor and what you verified. Remove personal chats, usage numbers, serial numbers and backups first.
 

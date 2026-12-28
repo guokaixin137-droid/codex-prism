@@ -65,8 +65,12 @@ class SlotTests(unittest.TestCase):
 
     def test_private_storage_unchanged_on_poll_and_stale_observation(self):
         initial = layout(self.cache, ["private-thread", "peer"], 100)
-        self.assertEqual(stat.S_IMODE(self.folder.stat().st_mode), 0o700)
-        self.assertEqual(stat.S_IMODE(self.cache.path.stat().st_mode), 0o600)
+        if sys.platform == "win32":
+            from prism_local import check_private_file
+            check_private_file(self.cache.path)
+        else:
+            self.assertEqual(stat.S_IMODE(self.folder.stat().st_mode), 0o700)
+            self.assertEqual(stat.S_IMODE(self.cache.path.stat().st_mode), 0o600)
         saved = self.cache.path.read_bytes()
         self.assertNotIn(b"private-thread", saved)
         layout(self.cache, initial, 200)

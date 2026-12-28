@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import NamedTuple, Optional
 
 from prism_activity import MAX_TAIL
+from prism_local import WINDOWS, disk_path, file_id, is_link, windows_log_name
 
 _FOLDERS = ("sessions", "archived_sessions")
 _STARTS = {"task_started", "turn_started"}
@@ -25,10 +26,14 @@ def resolve_rollout(filename, roots):
     """
     if not isinstance(filename, (str, Path)) or not filename:
         return None
+    if WINDOWS:
+        filename = windows_log_name(filename)
+        if not filename:
+            return None
     path = Path(filename)
     if ".." in path.parts or path.suffix not in (".jsonl", ".zst"):
         return None
-    if path.is_absolute():
+    if path.is_absolute() and not WINDOWS:
         # Normalize OS aliases such as /var -> /private/var, leaving the
         # session directory and its contents untrusted until checked below.
         for parent in path.parents:
@@ -40,9 +45,12 @@ def resolve_rollout(filename, roots):
                 break
     for directory in roots:
         directory = Path(directory)
-        if directory.name not in _FOLDERS or directory.is_symlink():
+        if directory.name not in _FOLDERS or is_link(directory):
             continue
-        directory = directory.resolve()
+        if WINDOWS:
+            directory = Path(windows_log_name(directory))
+        else:
+            directory = directory.resolve()
         if path.is_absolute():
             if not path.is_relative_to(directory):
                 continue
@@ -59,6 +67,13 @@ def resolve_rollout(filename, roots):
         for choice in choices:
             # Reject both linked files and intermediate directory links.
             try:
+                if WINDOWS:
+                    # Check parents before resolving to avoid following a junction.
+                    relative = choice.relative_to(directory)
+                    if any(is_link(disk_path(directory / item))
+                           for item in (*reversed(relative.parents), relative)):
+                        continue
+                    choice = disk_path(choice)
                 if choice.resolve(strict=True) == choice and choice.is_file():
                     return choice
             except (OSError, RuntimeError, ValueError):
@@ -97,7 +112,7 @@ def open_rollout(path):
 
 
 class _Cursor(NamedTuple):
-    inode: int
+    inode: object
     end: int                # Last complete record, never a partial append.
     modified: int
     state: str
@@ -153,7 +168,7 @@ class Lifecycle:
 
     def state(self, path, thread):
         stat = path.stat()
-        inode, size, mtime = stat.st_ino, stat.st_size, stat.st_mtime_ns
+        inode, size, mtime = file_id(stat), stat.st_size, stat.st_mtime_ns
         previous = self.cursors.get(path)
         same = previous and previous.thread == thread and previous.inode == inode
         if same and previous.size == size and previous.modified == mtime:

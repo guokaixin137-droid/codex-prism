@@ -1,7 +1,9 @@
 """Protocol and discovery tests using synthetic data and mock I/O only."""
 from contextlib import nullcontext
+from datetime import timedelta, timezone
 import os
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -30,13 +32,19 @@ def device(path, vendor=0x303a, product=0x1001):
 
 
 class BridgeTests(unittest.TestCase):
-    def use_zone(self, zone):
-        self.addCleanup(time.tzset)
-        self.enterContext(patch.dict(os.environ, TZ=zone))
-        time.tzset()
+    def setUp(self):
+        # Keep locale detection out of the ioreg and POSIX I/O mocks.
+        self.enterContext(patch.dict(os.environ, CODEX_PRISM_LANG="en"))
 
+    def use_utc_plus_eight(self):
+        zone = timezone(timedelta(hours=8))
+        self.enterContext(patch("prism_bridge.local_time", side_effect=lambda t: t.astimezone(zone)))
+
+    @unittest.skipUnless(hasattr(time, "tzset"), "Requires POSIX TZ rules")
     def test_local_clock_uses_each_instants_utc_offset(self):
-        self.use_zone("EST5EDT,M3.2.0,M11.1.0")
+        self.addCleanup(time.tzset)
+        self.enterContext(patch.dict(os.environ, TZ="EST5EDT,M3.2.0,M11.1.0"))
+        time.tzset()
         self.assertEqual(bridge._stamp("2026-03-08T06:59:00Z", "%H%M"), "0159")
         self.assertEqual(bridge._stamp("2026-03-08T07:01:00Z", "%H%M"), "0301")
         self.assertEqual(bridge._stamp("2027-01-01T01:00:00Z", "%m%d%H%M"), "12312000")
@@ -294,7 +302,7 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(bridge._tokens({"loading": True}, True, True), "0 L")
 
     def test_countdown_uses_live_clock_and_final_month_across_new_year(self):
-        self.use_zone("UTC-8")
+        self.use_utc_plus_eight()
         quota = dict(ok=True, status="stale", observedAt="2026-12-27T23:08:02Z", windows=[
             dict(windowMinutes=10080, status="observed", remainingPercent=30,
                  resetsAt="2027-01-01T00:00:01Z")])
@@ -311,7 +319,7 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(bridge._tokens({"loading": True}, True), "0 L")
 
     def test_actions_quotas_and_privacy(self):
-        self.use_zone("UTC-8")
+        self.use_utc_plus_eight()
         chats = snapshot("coding", "search", "testing", "docs", "thinking",
                          "collab", "tool", "unrecognized")
         chats["tasks"][0]["state"] = "waiting"
@@ -478,3 +486,125 @@ class BridgeTests(unittest.TestCase):
              patch("builtins.print"), self.assertRaises(KeyboardInterrupt):
             bridge.run()
         self.assertEqual([call.args[0] for call in send.call_args_list], [1, 3])
+
+
+class WindowsSerialTests(unittest.TestCase):
+    """Exercise the COM path without opening ports or requiring Windows drivers."""
+
+    @staticmethod
+    def port(name, vid=0x303A, pid=0x1001):
+        return SimpleNamespace(device=name, vid=vid, pid=pid)
+
+    def setUp(self):
+        self.ports = Mock(return_value=[self.port("COM12")])
+        self.serial = Mock()
+        self.enterContext(patch.dict("sys.modules", {
+            "serial": SimpleNamespace(Serial=self.serial),
+            "serial.tools.list_ports": SimpleNamespace(comports=self.ports),
+        }))
+        self.enterContext(patch("prism_bridge.sys.platform", "win32"))
+        self.enterContext(patch("prism_bridge.select.select", side_effect=AssertionError("COM is not a socket")))
+        self.sleep = self.enterContext(patch("prism_bridge.time.sleep"))
+        self.output = self.enterContext(patch("builtins.print"))
+        self.feed = self.enterContext(patch("prism_bridge.Feed")).return_value
+        self.feed.read.return_value = b"P8 0 - 0 - - 0 - -1 0 - - -1 0 X\n"
+
+    @staticmethod
+    def link(*chunks):
+        usb = Mock(in_waiting=1024)
+        usb.read.side_effect = chunks
+        usb.sent = bytearray()
+
+        def write(data):
+            usb.sent.extend(data[:5])
+            return min(5, len(data))
+        usb.write.side_effect = write
+        return usb
+
+    def test_discovery_filters_devices_normalizes_case_and_requires_selection(self):
+        self.ports.return_value = [
+            self.port("coM12"), self.port("COM3", vid=0x1A86), self.port("COM5", pid=1),
+            self.port("COM7", vid=None, pid=None), self.port("LPT1"), self.port("COM0"),
+            self.port("COM04"), self.port("COM3:"), self.port("/dev/ttyACM0"), self.port(None),
+        ]
+        self.assertEqual(bridge.discover(None), "COM12")
+        self.ports.return_value.append(self.port("COM1"))
+        with self.assertRaisesRegex(ConnectionError, "--port"):
+            bridge.discover(None)
+        self.assertEqual(bridge.discover("com12"), "COM12")
+        self.assertEqual(bridge.discover("cOm1"), "COM1")
+        for name in ("COM3", "COM5", "COM7", "COM2"):
+            with self.subTest(name=name), self.assertRaises(ConnectionError):
+                bridge.discover(name)
+        self.serial.assert_not_called()
+
+    def test_rejects_device_paths_and_invalid_names_before_opening(self):
+        for name in ("COM", "COM0", "COM01", "COM１", "COM9:", r"\\.\COM12",
+                     "COM12\n", "socket://localhost:80", "LPT9", ""):
+            with self.subTest(name=name), self.assertRaises(ConnectionError):
+                with bridge.serial_port(name):
+                    self.fail("invalid port opened")
+        self.serial.assert_not_called()
+
+    def test_invalid_port_exits_without_reconnect_in_both_languages(self):
+        for lang, hint in (("zh", "串口名"), ("en", "port name")):
+            with patch.dict(os.environ, CODEX_PRISM_LANG=lang):
+                self.assertEqual(bridge.run("COM1:"), 1)
+                self.assertIn(hint, str(self.output.call_args.args[0]))
+        self.ports.assert_not_called()
+        self.sleep.assert_not_called()
+
+    def test_split_greeting_and_ack_partial_writes_and_empty_reads(self):
+        link = self.link(b"", b"boot\nCODEXPR", b"", b"ISM/8 READY\r\nCODEXPRISM/7 READY\n",
+                         b"P8 ", b"", b"OK\r\n")
+        self.serial.return_value = link
+        self.assertEqual(bridge.run("com12", once=True), 0)
+        self.serial.assert_called_once_with("COM12", 115200, timeout=0.1, write_timeout=1, exclusive=True)
+        self.assertTrue(self.feed.read.call_args.kwargs["p8"])
+        self.assertEqual(link.sent, self.feed.read.return_value)
+        self.feed.ack.assert_called_once()
+        link.close.assert_called_once()
+        self.output.assert_any_call("P8 OK", flush=True)
+
+    def test_old_firmware_wrong_greeting_or_timeout_never_sends(self):
+        for line in (b"CyberAquarium frames=1\nCODEXPRISM/8 READY\n",
+                     b"prefix CODEXPRISM/8 READY\n", bridge.READY8, b""):
+            with self.subTest(line=line), patch("prism_bridge.time.monotonic", side_effect=[0, 1, 8]):
+                link = self.link(line)
+                self.serial.return_value = link
+                self.assertEqual(bridge.run(once=True), 1)
+                link.write.assert_not_called()
+                link.close.assert_called_once()
+        self.feed.read.assert_not_called()
+
+    def test_busy_port_and_write_failure_do_not_acknowledge(self):
+        self.serial.side_effect = PermissionError("port busy")
+        self.assertEqual(bridge.run(once=True), 1)
+        self.feed.read.assert_not_called()
+        self.serial.side_effect = None
+        for failure in (0, TimeoutError("write timeout")):
+            link = self.link(bridge.READY8 + b"\n")
+            link.write.side_effect = [failure]
+            self.serial.return_value = link
+            self.assertEqual(bridge.run(once=True), 1)
+            link.close.assert_called_once()
+        self.feed.ack.assert_not_called()
+        self.sleep.assert_not_called()
+
+    def test_reconnect_requires_fresh_greeting_and_matching_ack(self):
+        first = self.link(bridge.READY8 + b"\n", b"P7 OK\n", OSError("unplug"))
+        other = self.link(b"P8 OK\n", b"CyberAquarium\n")
+        final = self.link(bridge.READY8 + b"\n", b"P8 OK\n", KeyboardInterrupt)
+        self.serial.side_effect = [first, other, final]
+        self.ports.side_effect = [[self.port("COM12")], [], [self.port("COM12")], [self.port("COM103")]]
+        with self.assertRaises(KeyboardInterrupt):
+            bridge.run()
+        self.assertEqual([c.args[0] for c in self.serial.call_args_list], ["COM12", "COM12", "COM103"])
+        self.assertEqual(self.feed.reset_link.call_count, 3)
+        self.assertEqual(self.sleep.call_count, 3)
+        self.assertEqual(first.sent, self.feed.read.return_value)
+        other.write.assert_not_called()
+        self.assertEqual(final.sent, self.feed.read.return_value)
+        self.feed.ack.assert_called_once()
+        for link in (first, other, final):
+            link.close.assert_called_once()

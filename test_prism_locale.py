@@ -36,6 +36,15 @@ class LanguageTests(unittest.TestCase):
             os.environ["CODEX_PRISM_LANG"] = "en"
             self.assertIn(b'<html lang="en">', preview_html())
 
+    @patch("prism_locale.sys.platform", "win32")
+    @patch("ctypes.windll", create=True)
+    def test_windows_ui_language(self, dll):
+        for lang_id, expected in [(0x804, "zh"), (0x404, "zh"), (0xc04, "zh"), (0x409, "en"), (0x411, "en")]:
+            with self.subTest(lang=lang_id), patch.dict(os.environ, LANG="zh_CN"):
+                ui.system_language.cache_clear()
+                dll.kernel32.GetUserDefaultUILanguage.return_value = lang_id
+                self.assertEqual(ui.language(), expected)
+
     @patch("prism_locale.sys.platform", "linux")
     def test_posix_locales(self):
         for values, expected in [({}, "en"), ({"LANG": "zh_HK.UTF-8"}, "zh"),
@@ -51,7 +60,7 @@ class LanguageTests(unittest.TestCase):
             for lang, caption in [("en", "Local time"), ("zh", "本地时间")]:
                 for args in (["doctor", "--lang", lang], ["--lang", lang, "doctor"]):
                     output = subprocess.check_output([sys.executable, "-B", install.__file__, *args],
-                                                     text=True, env=dict(os.environ, CODEX_HOME=root,
+                                                     encoding="utf-8", env=dict(os.environ, CODEX_HOME=root,
                                                                         CLAUDECODE="0"))
                     self.assertIn(caption, output)
                     self.assertNotIn(root, output)
@@ -68,12 +77,15 @@ class LanguageTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     install.confirm("RESTORE", "warning")
 
-    def test_status_and_disable_never_prepare_or_flash(self):
+    def test_status_and_disable_only_need_runtime_on_windows_and_never_flash(self):
         for action in ("status", "disable"):
             with patch.object(sys, "argv", ["install.py", "autostart", action]), \
                     patch.dict(os.environ, CLAUDECODE="0"), patch("install.prepare") as prepare, \
                     patch("install.flash") as flash, patch("prism_autostart.manage", return_value=0) as manager:
                 self.assertEqual(install.main(), 0)
                 self.assertEqual(manager.call_args.args[0], action)
-                prepare.assert_not_called()
+                if install.WINDOWS:
+                    prepare.assert_called_once_with(False)
+                else:
+                    prepare.assert_not_called()
                 flash.assert_not_called()

@@ -52,7 +52,12 @@ class RolloutTests(unittest.TestCase):
         outside = self.root / "external"
         outside.mkdir()
         (outside / "a.jsonl").touch()
-        self.archive.symlink_to(outside, target_is_directory=True)
+        try:
+            self.archive.symlink_to(outside, target_is_directory=True)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                self.skipTest("Windows developer mode required to create symlinks")
+            raise
         self.path.symlink_to(outside / "a.jsonl")
         (self.active / "alias").symlink_to(outside, target_is_directory=True)
         for name in ("archived_sessions/a.jsonl", self.path, "sessions/alias/a.jsonl"):

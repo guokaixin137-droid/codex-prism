@@ -3,10 +3,10 @@ from contextlib import closing
 import os
 from pathlib import Path
 import sqlite3
-import stat
 import time
 from typing import NamedTuple
 
+from prism_local import ensure_private_directory, check_private_file, database, disk_path
 
 SIZE = 8
 HISTORY = 512
@@ -96,7 +96,7 @@ class ChatSlots:
     """Serialize updates across USB and browser processes. No titles or paths."""
 
     def __init__(self, directory):
-        self.path = Path(directory) / "slots-v1.sqlite3"
+        self.path = disk_path(Path(directory) / "slots-v1.sqlite3")
         self.seats = {}
         self.parallel = {}
 
@@ -112,22 +112,15 @@ class ChatSlots:
         return self.parallel
 
     def _open(self):
-        folder = self.path.parent
-        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        info = folder.lstat()
-        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-            raise PermissionError("Private cache directory required")
+        ensure_private_directory(self.path.parent)
         try:
             fd = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
         except FileExistsError:
             pass
         else:
             os.close(fd)
-        info = self.path.lstat()
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
-                or info.st_mode & 0o077 or info.st_nlink != 1):
-            raise PermissionError("Private cache file required")
-        return sqlite3.connect(self.path, timeout=0.35, isolation_level=None)
+        check_private_file(self.path)
+        return database(self.path, readonly=False)
 
     def _shared(self, ids, now, parallel):
         with closing(self._open()) as db, db:

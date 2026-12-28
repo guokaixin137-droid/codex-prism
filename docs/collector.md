@@ -6,6 +6,8 @@
 
 运行 `python3 install.py sync` 即可把本机 Codex 数据发给棱镜。想让采集器随电脑登录一起启动，请看[登录后自动同步](install.md#登录后自动同步)。没有开发板时可以运行 `python3 install.py preview`。两者都直接读取本机记录，无需额外的仪表盘服务、云端接口或 API Key。
 
+[Windows](install.md#windows) 请在 PowerShell 运行 `.\install.ps1 sync` 或 `.\install.ps1 preview`。默认读取 `%USERPROFILE%\.codex`，请使用本地磁盘。采集器会拒绝 UNC 共享路径、替代数据流和重定向的日志文件。可识别 PowerShell 和 cmd 中的 `py -3.12 -m pytest`、`Invoke-Pester` 和 `dotnet test` 等测试命令。
+
 ## 在浏览器里核对状态
 
 预览默认跟随电脑的系统语言。中文系统显示中文，其他语言显示英文。点右上角的 **English** 或 **中文** 即可切换界面和图例，当前页面和选中的日期会保留。
@@ -56,7 +58,7 @@ Home 大约每两秒刷新。「暂停动画」只暂停动效，数据仍会更
 
 - 本地解析需要访问会话日志，其中可能出现对话、工具参数或命令。采集器仅在本机做分类和汇总，不读取登录凭据文件，不向外部服务上报。安装和编译期间需要联网下载依赖。
 - [实时预览服务](../prism_live.py) 只绑定 `127.0.0.1` 的临时端口，使用随机路径。浏览器收到经过摘要处理的会话标识、状态与统计信息。不要把预览端口映射到公网，也不要分享真实预览地址。
-- [节点缓存](../prism_slots.py) 保存会话和轮次的摘要标识、位置、颜色及并行跟踪信息。默认位于 macOS 的 `~/Library/Caches/CodexPrism` 或 Linux 的 `$XDG_CACHE_HOME/codex-prism`（通常是 `~/.cache/codex-prism`）。自定义数据目录使用其下的 `.prism-cache`。Token 数值快照位于系统临时目录下的用户专属 `codex-prism-tokens-…` 子目录。
+- [节点缓存](../prism_slots.py) 保存会话和轮次的摘要标识、位置、颜色及并行跟踪信息。Windows 默认位于 `%LOCALAPPDATA%\CodexPrism\Slots`，macOS 的 `~/Library/Caches/CodexPrism` 或 Linux 的 `$XDG_CACHE_HOME/codex-prism`（通常是 `~/.cache/codex-prism`）。自定义数据目录使用其下的 `.prism-cache`。Token 数值快照位于系统临时目录下的用户专属 `codex-prism-tokens-…` 子目录。
 - USB 仅发送下述摘要。用量、额度和任务数量本身仍可能敏感，只连接受信任的设备。反馈问题时请使用合成数据，移除诊断行中的真实数值。备份文件不属于采集器数据，另见 [备份与恢复](install.md#恢复备份)。
 
 ## 更换数据源或屏幕

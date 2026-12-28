@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 from prism_rollouts import open_rollout, resolve_rollout
+from prism_local import WINDOWS, disk_path, file_id, is_link, local_time
 
 MAX_RECORD = 2 * 1024 * 1024
 ZERO = (0, 0, 0)
@@ -19,7 +20,7 @@ def timestamp(raw):
         when = datetime.fromisoformat(raw.replace("Z", "+00:00"))
         if when.tzinfo is None:
             return None
-        when.astimezone()  # also reject values outside the local calendar
+        local_time(when)  # also reject values outside the local calendar
         return when.astimezone(timezone.utc)
     except (OSError, OverflowError, ValueError):
         return None
@@ -120,7 +121,7 @@ class _Log:
         digest = hashlib.blake2s(repr(key).encode(), digest_size=16).digest()
         # Apply the system's offset at this instant, including historical DST.
         # The deduplication key above stays in UTC through repeated local hours.
-        bucket.setdefault(digest, (when.astimezone().date().isoformat(), usage))
+        bucket.setdefault(digest, (local_time(when).date().isoformat(), usage))
 
     def records(self):
         yield from self.responses.items()
@@ -145,10 +146,13 @@ class UsageIndex:
             raise error
 
         for folder in self.roots:
-            if folder.is_symlink() or not folder.is_dir():
+            folder = disk_path(folder, always=True)
+            if is_link(folder) or not folder.is_dir():
                 continue
             available = True
-            for directory, _, files in os.walk(folder, onerror=fail):
+            for directory, subdirs, files in os.walk(folder, onerror=fail):
+                if WINDOWS:
+                    subdirs[:] = [d for d in subdirs if not is_link(Path(directory) / d)]
                 for filename in files:
                     if filename.endswith((".jsonl", ".jsonl.zst")):
                         path = resolve_rollout(str(Path(directory) / filename), self.roots)
@@ -159,7 +163,7 @@ class UsageIndex:
 
     def _update(self, path):
         info = path.stat()
-        stamp = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+        stamp = (info.st_dev, file_id(info), info.st_size, info.st_mtime_ns)
         log = self.logs.get(path)
         if log and log.stamp == stamp:
             return False
@@ -180,7 +184,7 @@ class UsageIndex:
 
     def collect(self, now):
         paths = set(self._paths())
-        today = now.astimezone().date()
+        today = local_time(now).date()
         if self.today != today:
             self.days = None
         for path in self.logs.keys() - paths:

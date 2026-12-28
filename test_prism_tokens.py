@@ -1,7 +1,6 @@
 import json
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-import fcntl
 import os
 from pathlib import Path
 import signal
@@ -19,6 +18,13 @@ from prism_usage import UsageIndex
 
 @contextmanager
 def local_zone(zone):
+    if tokens.WINDOWS:
+        from zoneinfo import ZoneInfo
+        name = {"UTC0": "UTC", "EST5": "Etc/GMT+5", "NPT-5:45": "Asia/Kathmandu",
+                "EST5EDT,M3.2.0/2,M11.1.0/2": "America/New_York"}.get(zone, zone)
+        with patch.dict(os.environ, TZ=name), patch("prism_local._windows_zone", return_value=ZoneInfo(name)):
+            yield
+        return
     # POSIX rules work without an installed IANA database. Child collectors
     # inherit the test zone, and the parent restores its previous zone on exit.
     try:
@@ -31,7 +37,8 @@ def local_zone(zone):
 
 def worker_zone():
     # Real subprocesses use the wall clock. Keep their test day far from midnight.
-    return f"UTC{datetime.now(timezone.utc).hour - 12:+d}"
+    hours = datetime.now(timezone.utc).hour - 12
+    return f"Etc/GMT{hours:+d}" if tokens.WINDOWS else f"UTC{hours:+d}"
 
 
 class PrismTokensTest(unittest.TestCase):
@@ -114,8 +121,11 @@ class PrismTokensTest(unittest.TestCase):
             path = folder / "tokens.json"
             self.assertTrue(tokens._read(path)["loading"])
             tokens._publish(path, dict(self.sample, extra="private"))
-            self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
-            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            if tokens.WINDOWS:
+                tokens.check_private_file(path)
+            else:
+                self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             with patch.object(tokens.time, "time", return_value=self.now.timestamp()):
                 self.assertEqual(tokens._read(path), self.sample)
 
@@ -133,6 +143,7 @@ class PrismTokensTest(unittest.TestCase):
             with local_zone("EST5"):
                 self.assertEqual(fixed, tokens._cache_dir(root))
 
+    @unittest.skipIf(tokens.WINDOWS, "Only Unix uses /etc/localtime")
     def test_cache_key_tracks_system_zone_file_without_tz_override(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(tokens.tempfile, "gettempdir", return_value=temp):
             root = Path(temp)
@@ -162,19 +173,18 @@ class PrismTokensTest(unittest.TestCase):
             monitor.assert_called_once()
 
     def test_reply_requires_complete_bounded_line(self):
-        with tempfile.TemporaryFile() as pipe:
-            for raw, error in ((b'{"ok":true}', EOFError),
-                               (b"x"*tokens.MAX_REPLY, ValueError),
-                               (b'{}\n{"ok":', ValueError)):
-                pipe.seek(0)
-                pipe.truncate()
-                pipe.write(raw)
-                pipe.seek(0)
+        for raw, error in ((b'{"ok":true}', EOFError),
+                           (b"x"*tokens.MAX_REPLY, ValueError),
+                           (b'{}\n{"ok":', ValueError)):
+            rd, wr = os.pipe()
+            with os.fdopen(rd, "rb") as pipe:
+                with os.fdopen(wr, "wb") as output:
+                    output.write(raw)
                 with self.assertRaises(error):
                     tokens._reply(pipe, time.monotonic()+2)
 
     def test_partial_output_never_extends_deadline(self):
-        with patch.object(tokens, "time") as clock, \
+        with patch.object(tokens, "WINDOWS", False), patch.object(tokens, "time") as clock, \
                 patch.object(tokens.select, "select", return_value=([7], [], [])) as ready, \
                 patch.object(tokens.os, "read", side_effect=[b'{"ok":', b"true}"]):
             clock.monotonic.side_effect = [50, 50.75, 51]
@@ -183,9 +193,40 @@ class PrismTokensTest(unittest.TestCase):
             self.assertEqual([c.args[3] for c in ready.call_args_list], [1, .25])
 
     def test_fragmented_complete_reply(self):
-        with patch.object(tokens.select, "select", return_value=([7], [], [])), \
+        with patch.object(tokens, "WINDOWS", False), \
+                patch.object(tokens.select, "select", return_value=([7], [], [])), \
                 patch.object(tokens.os, "read", side_effect=[b'{"ok":', b"true}", b"\n"]):
             self.assertEqual(tokens._reply(Mock(fileno=lambda: 7), time.monotonic()+2), {"ok": True})
+
+    def test_windows_pipe_uses_available_bytes_and_a_fixed_deadline(self):
+        with patch.object(tokens, "WINDOWS", True), patch.object(tokens, "time") as clock, \
+                patch.object(tokens, "_pending", side_effect=[0, 6, 7, 0]), \
+                patch.object(tokens.os, "read", side_effect=[b'{"ok":', b"true}\r\n"]):
+            clock.monotonic.side_effect = [50, 50.1, 50.2, 50.3, 51]
+            self.assertEqual(tokens._reply(Mock(fileno=lambda: 7), 51), {"ok": True})
+            with self.assertRaises(TimeoutError):
+                tokens._reply(Mock(fileno=lambda: 7), 51)
+
+    def test_only_one_writer_can_hold_the_cache_lock(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "collector.lock"
+            with path.open("a+b") as second:
+                with path.open("a+b") as first:
+                    tokens._try_lock(first)
+                    with self.assertRaises(BlockingIOError):
+                        tokens._try_lock(second)
+                tokens._try_lock(second)
+
+    def test_windows_lock_conflict_is_retryable(self):
+        api = Mock(LK_NBLCK=2)
+        handle = Mock(fileno=lambda: 7)
+        with patch.object(tokens, "WINDOWS", True), patch.object(tokens, "msvcrt", api, create=True):
+            tokens._try_lock(handle)
+            handle.seek.assert_called_once_with(0)
+            api.locking.assert_called_once_with(7, 2, 1)
+            api.locking.side_effect = PermissionError(tokens.errno.EACCES, "locked")
+            with self.assertRaises(BlockingIOError):
+                tokens._try_lock(handle)
 
     def test_timeout_reaps_worker_releases_lock_and_retries(self):
         # Run two isolated Python children against a temporary directory.
@@ -219,6 +260,8 @@ class PrismTokensTest(unittest.TestCase):
             clock.time.return_value = self.now.timestamp()
 
             def advance(delay):
+                if tokens.WINDOWS and delay <= .02:
+                    return time.sleep(delay)
                 if delay != tokens.POLL:
                     # The successful worker has produced its first result.
                     self.assertEqual(monitor.latest, self.sample)
@@ -226,8 +269,8 @@ class PrismTokensTest(unittest.TestCase):
                     return
                 self.assertIsNotNone(children[-1].returncode)
                 self.assertTrue(children[-1].stdin.closed and children[-1].stdout.closed)
-                with (folder / "collector.lock").open("a") as lock:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                with (folder / "collector.lock").open("a+b") as lock:
+                    tokens._try_lock(lock)
                 waits.append(monitor.latest)
 
             clock.sleep.side_effect = advance
@@ -242,8 +285,11 @@ class PrismTokensTest(unittest.TestCase):
                     self.assertRaises(StopIteration):
                 monitor._follow()
             self.assertEqual(len(children), 2)
-            self.assertEqual(children[0].returncode, -signal.SIGKILL)
-            self.assertEqual(children[1].returncode, -signal.SIGTERM)
+            if tokens.WINDOWS:
+                self.assertTrue(all(c.returncode != 0 for c in children))
+            else:
+                self.assertEqual(children[0].returncode, -signal.SIGKILL)
+                self.assertEqual(children[1].returncode, -signal.SIGTERM)
             self.assertEqual(len(limits), 3)
             for actual, expected in zip(limits, [.8, .8, .15]):
                 self.assertAlmostEqual(actual, expected, delta=.05)
@@ -409,7 +455,11 @@ class UsageIndexTests(unittest.TestCase):
         self.assertIsNone(self.sample()["outputs"][-1])
         target = self.root / "not-a-rollout.jsonl"
         self.log.rename(target)
-        self.log.symlink_to(target)
+        try:
+            self.log.symlink_to(target)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) != 1314:
+                raise
         self.assertEqual(self.sample()["week"], [0] * 7)
         self.assertFalse((self.root / "absent").exists())
         with self.assertRaises(FileNotFoundError):

@@ -16,6 +16,11 @@ import urllib.request
 
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
+    if sys.platform == "win32":
+        os.environ["PYTHONUTF8"] = "1"
+        for stream in (sys.stdout, sys.stderr):
+            if stream is not None:
+                stream.reconfigure(encoding="utf-8")
     # Reject a marked process before importing even the local helper modules.
     if os.environ.get("CLAUDECODE") == "1":
         print("不支持 Claude。此安装器拒绝在 Claude Code 环境中运行。\n"
@@ -23,10 +28,12 @@ if __name__ == "__main__":
         sys.exit(2)
 
 from prism_locale import language, tr
+from prism_local import check_private_file, codex_root, ensure_private_directory, is_link
 
 ROOT = Path(__file__).resolve().parent
 VENV = ROOT / ".venv"
-PYTHON = VENV / "bin/python"
+WINDOWS = sys.platform == "win32"
+PYTHON = VENV / ("Scripts/python.exe" if WINDOWS else "bin/python")
 FLASH_SIZE = 4 * 1024 * 1024
 APP_OFFSET = 0x10000
 APP_LIMIT = 0x140000
@@ -54,6 +61,16 @@ def run(*command, **opts):
     subprocess.run([str(v) for v in command], check=True, cwd=ROOT, **opts)
 
 
+def enter_venv():
+    if Path(sys.prefix).resolve() == VENV.resolve():
+        return
+    command = [str(PYTHON), "-B", str(ROOT / "install.py"), *sys.argv[1:]]
+    if WINDOWS:
+        # Keep the console attached for confirmations and preserve relative paths.
+        sys.exit(subprocess.call(command))
+    os.execv(str(PYTHON), command)
+
+
 def prepare(build):
     # Isolate deps from the global Python installation, including on macOS.
     if not PYTHON.is_file():
@@ -68,8 +85,7 @@ def prepare(build):
         run(PYTHON, "-m", "pip", "install", "--disable-pip-version-check", "-r", files[-1])
         stamp.write_text(signature)
         (VENV / ".prism-runtime").write_text(digest(files[0].read_bytes()))
-    if Path(sys.prefix).resolve() != VENV.resolve():
-        os.execv(str(PYTHON), [str(PYTHON), "-B", str(ROOT / "install.py"), *sys.argv[1:]])
+    enter_venv()
 
 
 def native_compiler(core):
@@ -154,18 +170,19 @@ def plan(parts, saved):
 
 def save_backup(data, device):
     require(len(data) == FLASH_SIZE, tr("备份长度异常，已停止写入", "Invalid backup length. Flashing stopped."))
-    root = Path.home() / ".codex-prism/backups"
-    root.mkdir(parents=True, mode=0o700, exist_ok=True)
+    root = Path.home() / ".codex-prism" / "backups"
+    ensure_private_directory(root.parent)
+    ensure_private_directory(root)
     out = root / datetime.now(timezone.utc).strftime("prism-%Y%m%d-%H%M%S-%f.bin")
-    with out.open("xb") as stream:
-        os.fchmod(stream.fileno(), 0o600)
-        stream.write(data)
-        stream.flush()
-        os.fsync(stream.fileno())
     meta = {"sha256": digest(data), "device": device}
-    with out.with_suffix(".json").open("x") as stream:
-        os.fchmod(stream.fileno(), 0o600)
-        json.dump(meta, stream)
+    for path, contents in [(out, data), (out.with_suffix(".json"), json.dumps(meta).encode())]:
+        with path.open("xb") as stream:
+            if not WINDOWS:
+                os.fchmod(stream.fileno(), 0o600)
+            check_private_file(path)
+            stream.write(contents)
+            stream.flush()
+            os.fsync(stream.fileno())
     require(load_backup(out, device) == data, tr("本地备份校验失败", "Local backup verification failed"))
     print(tr("整板备份已保存，请与同名 .json 一起妥善保管，切勿上传", "Full flash backup saved. Keep it with the matching .json file. Never upload either file."), out, flush=True)
     return out
@@ -173,7 +190,7 @@ def save_backup(data, device):
 
 def load_backup(path, device):
     data = path.read_bytes()
-    meta = json.loads(path.with_suffix(".json").read_text())
+    meta = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
     require(len(data) == FLASH_SIZE and meta == {"sha256": digest(data), "device": device},
             tr("备份校验或原设备匹配失败", "Backup verification failed or device does not match"))
     return data
@@ -186,8 +203,6 @@ def confirm(word, warning):
 
 
 def flash(port, images=None, restore=None, profile=None):
-    import fcntl
-    import termios
     import esptool
     from esptool.targets.esp32c3 import ESP32C3ROM
     from serial import Serial
@@ -195,7 +210,11 @@ def flash(port, images=None, restore=None, profile=None):
 
     check_port(port)
     with Serial(port, 115200, timeout=.5, exclusive=True) as usb:
-        fcntl.ioctl(usb.fileno(), termios.TIOCEXCL)
+        # pySerial opens Windows COM handles with exclusive sharing.
+        if not WINDOWS:
+            import fcntl
+            import termios
+            fcntl.ioctl(usb.fileno(), termios.TIOCEXCL)
         chip = ESP32C3ROM(usb)
         chip.connect("usb-reset")
         esp = chip
@@ -303,22 +322,23 @@ def main():
         print(tr("语言", "Language"), language(), "·", tr("本地时间", "Local time"),
               datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z %z"))
         print(tr("硬件配置", "Profiles"), ", ".join(environments()))
-        root = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
-        index = root / "state_5.sqlite"
-        print("Codex state_5.sqlite", "OK" if index.is_file() and not index.is_symlink() else tr("未找到可用索引", "No usable index"))
-    require(sys.platform in ("linux", "darwin"), tr("官方安装器目前支持 macOS 和 Linux", "The installer currently supports macOS and Linux"))
+        index = codex_root() / "state_5.sqlite"
+        print("Codex state_5.sqlite", "OK" if not is_link(index) and index.is_file() else tr("未找到可用索引", "No usable index"))
+    require(sys.platform in ("linux", "darwin", "win32"), tr("官方安装器支持 Windows、macOS 和 Linux", "The installer supports Windows, macOS and Linux"))
     if sys.version_info < (3, 11):
-        if args.action != "doctor":
+        if args.action != "doctor" and not WINDOWS:
             for name in ("python3.12", "python3.13", "python3.11"):
                 if shutil.which(name):
                     os.execvp(name, [name, str(ROOT / "install.py"), *sys.argv[1:]])
         raise RuntimeError(tr("请使用 Python 3.11 以上版本，推荐 3.12。安装 uv 后可运行 uv run --no-project --python 3.12 install.py doctor", "Python 3.11 or newer required. We recommend 3.12. With uv installed, try uv run --no-project --python 3.12 install.py doctor"))
     if args.action == "doctor":
         return 0
-    os.umask(0o077)
+    if not WINDOWS:
+        os.umask(0o077)
     if args.action == "autostart":
         from prism_autostart import manage
-        if args.operation == "enable":
+        # Windows uses pywin32 to query the scheduler even on a fresh checkout.
+        if args.operation == "enable" or WINDOWS:
             prepare(False)
         return manage(args.operation, PYTHON, ROOT / "prism_bridge.py", args.port)
     prepare(args.action in ("build", "install", "restore"))

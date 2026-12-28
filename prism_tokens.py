@@ -1,13 +1,12 @@
 """Nonblocking local Codex usage for the prism and the local preview."""
 from bisect import bisect_left
 from datetime import datetime, timedelta, timezone
-import fcntl
+import errno
 import hashlib
 import json
 import os
 from pathlib import Path
 import select
-import stat
 import subprocess
 import sys
 import tempfile
@@ -22,6 +21,16 @@ UPDATE_TIMEOUT = 20
 STOP_GRACE = 1
 MAX_REPLY = 2048
 HERE = Path(__file__).resolve()
+if __name__ == "__main__" and sys.flags.isolated:
+    # The -I worker can import project code only from beside this script.
+    sys.path.insert(0, str(HERE.parent))
+from prism_local import (WINDOWS, check_private_file, codex_root,
+                         ensure_private_directory, local_time)
+
+if WINDOWS:
+    import msvcrt
+else:
+    import fcntl
 LOCALTIME = Path("/etc/localtime")
 LOADING = {"ok": False, "loading": True, "stale": False}
 ERROR = {"ok": False, "loading": False, "stale": False, "error": "暂时无法读取本机 Token 记录"}
@@ -64,7 +73,7 @@ def _breakdown(week, inputs, outputs):
 def _project(report, now):
     if report.get("available") is not True:
         return ERROR
-    dates = _dates(now.astimezone().date(), 365)
+    dates = _dates(local_time(now).date(), 365)
     daily = report["statistics"]["history"]["days"]
     totals = [daily[day]["total"] for day in dates]
     if any(type(n) is not int or n < 0 for n in totals):
@@ -85,13 +94,10 @@ def _runtime():
 
 
 def _worker(root):
-    # The isolated child only imports project code from beside this script.
-    # Never import modules out of CODEX_HOME or the shell's working directory.
-    if sys.flags.isolated:
-        sys.path.insert(0, str(HERE.parent))
     from prism_usage import UsageIndex
     try:
-        os.nice(10)
+        if hasattr(os, "nice"):
+            os.nice(10)
     except OSError:
         pass
     reader = UsageIndex(root)
@@ -114,7 +120,7 @@ def _clean(sample, now):
             or any(type(n) is not int or n < 0 or n >= 2**53 for n in week)
             or not isinstance(levels, str) or len(levels) != 365 or set(levels) - set("01234567")):
         return ERROR.copy()
-    days = _dates(datetime.fromtimestamp(now).date(), 7)
+    days = _dates(local_time(datetime.fromtimestamp(now, timezone.utc)).date(), 7)
     if sample.get("days") != days or not -5 <= now - stamp < MAX_AGE:
         return LOADING.copy()
     inputs, outputs = _breakdown(week, sample.get("inputs"), sample.get("outputs"))
@@ -126,23 +132,25 @@ def _clean(sample, now):
 def _cache_dir(root):
     # Processes using the same Codex home can have different local calendars.
     # A UTC offset alone cannot distinguish zones with different DST rules.
-    try:
-        info = LOCALTIME.stat()
-        system_zone = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
-    except OSError:
-        system_zone = (time.tzname, time.timezone, time.altzone)
+    if WINDOWS:
+        system_zone = str(local_time(datetime.now(timezone.utc)).tzinfo)
+    else:
+        try:
+            info = LOCALTIME.stat()
+            system_zone = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+        except OSError:
+            system_zone = (time.tzname, time.timezone, time.altzone)
     zone = (os.environ.get("TZ"), os.environ.get("TZDIR"), system_zone)
     key = hashlib.sha256(os.fsencode(root) + b"\0" + repr(zone).encode()).hexdigest()[:20]
-    folder = Path(tempfile.gettempdir()) / f"codex-prism-tokens-{os.getuid()}-{key}-v4"
-    folder.mkdir(mode=0o700, exist_ok=True)
-    s = folder.lstat()
-    if not stat.S_ISDIR(s.st_mode) or s.st_uid != os.getuid() or s.st_mode & 0o077:
-        raise OSError("Insecure cache directory")
+    user = "win" if WINDOWS else os.getuid()
+    folder = Path(tempfile.gettempdir()) / f"codex-prism-tokens-{user}-{key}-v4"
+    ensure_private_directory(folder)
     return folder
 
 
 def _read(path):
     try:
+        check_private_file(path)
         with path.open("rb") as f:
             return _clean(json.loads(f.read(MAX_REPLY)), time.time())
     except (ValueError, OSError, RecursionError):
@@ -151,9 +159,46 @@ def _read(path):
 
 def _publish(path, sample):
     # Reader processes see only full generations. No per-thread data on disk.
-    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as f:
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as f:
         json.dump(sample, f)
-    os.replace(f.name, path)
+    try:
+        # A concurrent Windows reader can briefly hold the old file open.
+        for attempt in range(5):
+            try:
+                os.replace(f.name, path)
+                return
+            except PermissionError:
+                if not WINDOWS or attempt == 4:
+                    raise
+                time.sleep(.02)
+    finally:
+        Path(f.name).unlink(missing_ok=True)
+
+
+def _try_lock(lock):
+    if WINDOWS:
+        # A byte-range lock may extend beyond the end of an empty file.
+        # Closing this handle releases the lock even if the worker times out.
+        lock.seek(0)
+        try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as exc:
+            if exc.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                raise BlockingIOError from exc
+            raise
+    else:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _pending(fd):
+    # select() accepts sockets only on Windows. Peek without consuming any
+    # bytes, so the same absolute deadline applies to incomplete replies.
+    import pywintypes
+    import win32pipe
+    try:
+        return win32pipe.PeekNamedPipe(msvcrt.get_osfhandle(fd), 0)[1]
+    except pywintypes.error as exc:
+        raise EOFError("Token 采集器提前退出") from exc
 
 
 def _reply(pipe, deadline):
@@ -163,9 +208,17 @@ def _reply(pipe, deadline):
     fd = pipe.fileno()
     while len(raw) < MAX_REPLY:
         remaining = deadline - time.monotonic()
-        if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
+        if remaining <= 0:
             raise TimeoutError("Token 采集超时")
-        chunk = os.read(fd, MAX_REPLY - len(raw))
+        limit = MAX_REPLY - len(raw)
+        if WINDOWS:
+            limit = min(limit, _pending(fd))
+            if not limit:
+                time.sleep(min(remaining, .02))
+                continue
+        elif not select.select([fd], [], [], remaining)[0]:
+            raise TimeoutError("Token 采集超时")
+        chunk = os.read(fd, limit)
         if not chunk:
             raise EOFError("Token 采集器提前退出")
         raw.extend(chunk)
@@ -202,13 +255,13 @@ class _Monitor:
             try:
                 folder = _cache_dir(self.root)
                 path = folder / "tokens.json"
-                with (folder / "collector.lock").open("a") as lock:
+                with (folder / "collector.lock").open("a+b") as lock:
                     # The USB bridge and browser are independent processes.
                     # Only one needs to hold a year's worth of event cursors.
                     while True:
                         self.latest = _read(path)
                         try:
-                            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                            _try_lock(lock)
                             break
                         except BlockingIOError:
                             time.sleep(1)
@@ -223,7 +276,8 @@ class _Monitor:
     def _produce(self, path):
         command = [_runtime(), "-I", "-B", str(HERE), "--worker", str(self.root)]
         proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, bufsize=0)
+                                stderr=subprocess.DEVNULL, bufsize=0,
+                                creationflags=subprocess.CREATE_NO_WINDOW if WINDOWS else 0)
         timeout = FIRST_SCAN_TIMEOUT
         try:
             while True:
@@ -243,7 +297,7 @@ class PrismTokens:
     _lock = threading.Lock()
 
     def __init__(self, root=None):
-        self.root = Path(root or os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser().resolve()
+        self.root = codex_root(root)
 
     def snapshot(self):
         with self._lock:

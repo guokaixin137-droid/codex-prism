@@ -6,6 +6,8 @@
 
 Run `python3 install.py sync` to send local Codex activity to your prism. To start the collector automatically when you sign in, see [Start sync at login](install.en.md#start-sync-at-login). To see the same data in a browser without a board, run `python3 install.py preview`. Both commands read local records directly. You don't need a separate dashboard, a cloud service or an API key.
 
+On [Windows](install.en.md#windows), use `.\install.ps1 sync` or `.\install.ps1 preview` in PowerShell. The default data directory is `%USERPROFILE%\.codex`. Use a local drive. The collector rejects UNC paths, alternate data streams and redirected log files. The command classifier recognizes PowerShell and cmd wrappers, including `py -3.12 -m pytest`, `Invoke-Pester` and `dotnet test`.
+
 ## Check the live browser view
 
 The preview follows your computer's language by default. It opens in Chinese on Chinese-language systems and in English otherwise. Select **English** or **中文** in the upper right to switch the interface and legend while keeping the current tab and selected date.
@@ -66,7 +68,7 @@ The display shows the remaining percentage and reset time from the latest valid 
 
 - Session logs can contain messages, tool arguments and commands. The collector classifies activity and aggregates usage locally. It doesn't read credential files or report data to external services. Installation and builds need internet access to download dependencies.
 - The [live preview](../prism_live.py) listens only on a temporary port on `127.0.0.1` and uses a random URL path. The browser receives hashed session identifiers, status and statistics. Keep the port private and don't share your live preview URL.
-- The [node cache](../prism_slots.py) stores hashed chat and turn identifiers, positions, colors and information about parallel chats. The default location is `~/Library/Caches/CodexPrism` on macOS or `$XDG_CACHE_HOME/codex-prism` on Linux, usually `~/.cache/codex-prism`. A custom data directory uses its own `.prism-cache` subdirectory. Numeric token snapshots live in a per-user `codex-prism-tokens-…` directory under the system temporary directory.
+- The [node cache](../prism_slots.py) stores hashed chat and turn identifiers, positions, colors and information about parallel chats. The default location is `%LOCALAPPDATA%\CodexPrism\Slots` on Windows, `~/Library/Caches/CodexPrism` on macOS or `$XDG_CACHE_HOME/codex-prism` on Linux, usually `~/.cache/codex-prism`. A custom data directory uses its own `.prism-cache` subdirectory. Numeric token snapshots live in a per-user `codex-prism-tokens-…` directory under the system temporary directory.
 - USB carries only the summary fields below. Usage, quota and task counts can still be sensitive. Connect only trusted devices. Use synthetic data in bug reports and remove real figures from diagnostic output. Firmware backups are separate from collector data. See [Restore a backup](install.en.md#restore-a-backup).
 
 ## Adapting the data source or display

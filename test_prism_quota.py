@@ -146,7 +146,12 @@ class QuotaTests(unittest.TestCase):
         self.append(weekly=True)
         outside = self.root / "outside.jsonl"
         self.log.rename(outside)
-        self.log.symlink_to(outside)
+        try:
+            self.log.symlink_to(outside)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                self.skipTest("Windows developer mode required to create symlinks")
+            raise
         self.assertEqual(self.reader.snapshot(self.now)["windows"], [])
         index = self.root / "state_5.sqlite"
         other = self.root / "outside.sqlite"

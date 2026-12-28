@@ -19,6 +19,39 @@ class TestCommands(unittest.TestCase):
                    ["/bin/zsh", "-lc", "cd ./foo && env A=b go test ./..."],
                    ["env", "-i", "TEST=1", "cargo", "test"])
 
+    def test_windows_launchers_and_powershell_test_pipelines(self):
+        self.check("testing",
+                   [r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+                    "-NoProfile", "-Command", r"Set-Location .\src; .\.venv\Scripts\python.exe -B -m unittest"],
+                   ["pwsh.exe", "-NoLogo", "-c", "dotnet test"],
+                   ["cmd.exe", "/D", "/S", "/C", "npm.cmd run test:unit"],
+                   ["cmd", "/c", "py.exe", "-3.12", "-X", "utf8", "-m", "pytest"],
+                   r"""powershell.exe -Command "& 'C:\Program Files\Python312\python.exe' -m pytest" """,
+                   r".\.venv\Scripts\pytest.exe -q", "py -3.12 -m unittest",
+                   "py -3 -Xutf8 -B -m pytest", "npm.cmd test", "gradlew.bat test",
+                   "cmd /c npm test", 'pwsh -Command "& { Invoke-Pester -CI }"',
+                   "Invoke-Pester | Tee-Object -FilePath report.log",
+                   "dotnet.exe test | Out-File -FilePath report.txt")
+
+    def test_windows_reads_and_writes(self):
+        self.check("search", ["pwsh", "-Command", "Get-ChildItem | Select-String pytest"],
+                   r"Get-Content .\app.py", "Get-Item notes.txt", "Test-Path README",
+                   'cmd.exe /C "findstr pytest app.py"', "dir > NUL", "Get-Content README > $null")
+        self.check("coding", r"Set-Content -Path .\src\app.py -Value 'pytest'",
+                   ["powershell", "-Command", "Add-Content", "app.js", "npm test"],
+                   "Clear-Content app.js", "New-Item -ItemType File -Path test.ps1")
+        self.check("docs", r"""pwsh -c "Set-Content -Value 'pytest' -LiteralPath .\docs\README" """,
+                   "Get-Content notes.txt | Out-File -FilePath README.md")
+        self.assertEqual(classify_changes([r"docs\README", r"other\LICENSE"]), "docs")
+
+    def test_windows_script_arguments_and_quoted_data_are_inert(self):
+        self.check("tool", ["pwsh", "-File", "task.ps1", "-Command", "pytest"],
+                   ["powershell.exe", "-EncodedCommand", "pytest"],
+                   ["cmd.exe", "/C", "echo", "npm test"],
+                   ["pwsh", "-Command", "Write-Host 'Invoke-Pester; npm test'"],
+                   'Write-Output "dotnet test"', "py -3.12 -c 'print(123)'",
+                   "cmd /c echo pytest", "npm.cmd run build")
+
     def test_search(self):
         self.check("search", "env X=1 rg pytest", "ls -lah | head", "cat README.md",
                    "sed -n '2,50p' file.py", "git diff", "find . -name '*.md'",

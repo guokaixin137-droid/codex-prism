@@ -6,9 +6,9 @@
 
 ## Try it on your computer
 
-Download and extract the [source archive](https://github.com/guokaixin137-droid/codex-prism/archive/refs/heads/main.zip), or clone the repository with Git. Double-click `demo.html` for the offline demo and keep `prism_scene.js` beside it. **Windows currently supports only the offline demo.**
+Download and extract the [source archive](https://github.com/guokaixin137-droid/codex-prism/archive/refs/heads/main.zip), or clone the repository with Git. Double-click `demo.html` for the offline demo and keep `prism_scene.js` beside it. [Jump to the Windows PowerShell instructions](#windows).
 
-Live preview, installation and sync require macOS or Linux, Python 3.11 or later and `venv`. We recommend Python 3.12. Choose a permanent folder you can write to. On macOS, background jobs may be unable to access protected folders such as Desktop, Documents and Downloads. A good location is `~/codex-prism`.
+Live preview, installation and sync require Windows 10/11 x64, macOS or Linux, Python 3.11 or later and `venv`. We recommend Python 3.12. Choose a permanent folder you can write to. On macOS, background jobs may be unable to access protected folders such as Desktop, Documents and Downloads. A good location is `~/codex-prism`.
 
 ```sh
 git clone https://github.com/guokaixin137-droid/codex-prism.git ~/codex-prism
@@ -25,6 +25,51 @@ If you extracted the archive, open the folder containing `install.py` and start 
 - Token days start at local midnight on your computer. The computer converts times for the prism, and the preview uses the browser’s local time zone. Restart sync and preview after a system time zone change. See [Local time and day boundaries](collector.en.md#local-time-and-day-boundaries).
 
 The first preview or sync creates `.venv` in the project and installs dependencies. Builds also need PlatformIO and esptool. The toolchain cache defaults to `~/.platformio`. On Apple Silicon, if no working RISC-V toolchain is available, the installer downloads Espressif’s macOS ARM64 archive (about 191 MB), checks the SHA-256 digest and extracts it under `.prism` in the project.
+
+## Windows
+
+**Preview for Windows 10/11 x64.** Native PowerShell, COM ports, collection, backup, flashing and login sync are included. The launcher has run under PowerShell 7 on macOS. Serial, flash and scheduler tests use simulated devices and jobs. Validation on Windows with a physical prism is pending. If your prism already runs P8 firmware, go straight to sync.
+
+### Check your local data
+
+Install [Python 3.12 x64](https://www.python.org/downloads/windows/) with `venv`. Open a regular PowerShell window in your extracted source directory or existing Git checkout. Choose a short, permanent path on a local NTFS drive.
+
+```powershell
+.\install.ps1 doctor
+.\install.ps1 preview
+```
+
+- Replace `python3 install.py` in the commands below with `.\install.ps1` and keep the same arguments. If scripts are restricted, run commands such as `py -3.12 .\install.py doctor` directly. Leave the execution policy unchanged. The launcher reuses `.venv\Scripts\python.exe` when available.
+- The default follows the [Windows display language](https://learn.microsoft.com/en-us/windows/win32/api/winnls/nf-winnls-getuserdefaultuilanguage). Use `--lang zh` or `--lang en` to override it. Press Ctrl+C to stop the preview.
+- The native Windows index and logs default to `$HOME\.codex`. For a custom directory, set `$env:CODEX_HOME = 'D:\Codex Data'` in that window first, using your actual path. WSL sessions are separate. Network shares are unsupported.
+- The first preview, sync or login management command installs runtime dependencies. The first build also downloads the toolchain. If the compiler reports a path error, try a short ASCII-only source path.
+
+### Connect a prism
+
+Compare ports in [Device Manager](https://docs.espressif.com/projects/esp-idf/en/stable/esp32c3/get-started/establish-serial-connection.html) before and after plugging in the device. Replace `COM12` with your actual port. Omit `--port COM12` when only one matching board is connected. The installer also checks for native USB ID `303A:1001`.
+
+| Goal | Run in the project folder |
+| --- | --- |
+| Check an existing installation | `.\install.ps1 sync --port COM12 --once`. P8 firmware acknowledges with `P8 OK`. |
+| Continuous sync | `.\install.ps1 sync --port COM12` retries after a disconnect. |
+| Compile only | `.\install.ps1 build --profile prism50` leaves serial ports alone. |
+| Install or update firmware | Read [Build and flash](#build-and-flash), check the wiring and stop sync before running `.\install.ps1 install --profile prism50 --port COM12`. |
+| Restore the original device | Follow [Restore a backup](#restore-a-backup), verify the files and run `.\install.ps1 restore "$HOME\.codex-prism\backups\prism-YYYYMMDD-HHMMSS-ffffff.bin" --port COM12`. |
+
+Keep matching `.bin` and `.json` files private in `$HOME\.codex-prism\backups`. Flashing stops if private storage cannot be verified. For a busy port, stop foreground sync, close other serial monitors or disable login sync. If the port number changes, update any explicit port selection.
+
+### Optional login task
+
+Press Ctrl+C to stop manual sync, then run both commands. Omit the port to discover a single matching device automatically.
+
+```powershell
+.\install.ps1 autostart enable --port COM12
+.\install.ps1 autostart status
+```
+
+Find `Codex Prism Sync (user SID)` under **Task Scheduler → Task Scheduler Library**. The job runs just the collector in [your interactive login session](https://learn.microsoft.com/en-us/windows/win32/taskschd/security-contexts-for-running-tasks) without storing a password. A running job indicates process status. Check the display to verify USB. Run `.\install.ps1 autostart disable` before changing ports or data directories, moving the project or flashing again. If policies prevent registration, use manual sync.
+
+Developers with Node.js 22 can run [`.\tools\check-windows.ps1`](../tools/check-windows.ps1). It tests the three preview tabs, serial protocol and backup/restore with synthetic data and builds both profiles. The checks never open real COM ports, register tasks or flash a device.
 
 ## Build and flash
 
@@ -60,7 +105,7 @@ Continuous sync retries after a disconnect. For a single check, run `python3 ins
 
 ## Start sync at login
 
-This is optional. **Press Ctrl+C to stop manual sync started by `install` or `sync` first.** Run these commands in your own login session without `sudo`. macOS uses a LaunchAgent in your graphical session. Linux requires a running systemd user manager accessible through `systemctl --user`. Otherwise, use manual sync.
+This is optional. **Press Ctrl+C to stop manual sync started by `install` or `sync` first.** Run these commands in your own login session without `sudo`. On Windows, see [Optional login task](#optional-login-task). macOS uses a LaunchAgent in your graphical session. Linux requires a running systemd user manager accessible through `systemctl --user`. Otherwise, use manual sync.
 
 ```sh
 python3 install.py autostart enable

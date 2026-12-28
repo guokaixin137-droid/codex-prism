@@ -71,12 +71,31 @@ class InstallerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root, patch.object(Path, "home", return_value=Path(root)):
             data = bytes(install.FLASH_SIZE)
             binfile = install.save_backup(data, "fixture")
-            self.assertEqual(binfile.stat().st_mode & 0o777, 0o600)
+            for file in (binfile, binfile.with_suffix(".json")):
+                install.check_private_file(file)
+                if os.name != "nt":
+                    self.assertEqual(file.stat().st_mode & 0o777, 0o600)
             with self.assertRaises(RuntimeError):
                 install.load_backup(binfile, "other")
             binfile.write_bytes(b"!" + data[1:])
             with self.assertRaises(RuntimeError):
                 install.load_backup(binfile, "fixture")
+
+    @patch("install.WINDOWS", True)
+    @patch("install.subprocess.call", return_value=17)
+    def test_windows_handoff_preserves_exit_code_and_paths(self, call):
+        argv = ["install.py", "restore", "C:/Prism 测试/backup.bin", "--port", "COM12"]
+        with patch.object(sys, "argv", argv), patch.object(sys, "prefix", str(install.ROOT)):
+            with self.assertRaises(SystemExit) as raised:
+                install.enter_venv()
+        call.assert_called_once_with([str(install.PYTHON), "-B", str(install.ROOT / "install.py"), *argv[1:]])
+        self.assertEqual(raised.exception.code, 17)
+
+    def test_private_backup_check_precedes_writing_data(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(Path, "home", return_value=Path(root)):
+            with patch("install.check_private_file", side_effect=PermissionError), self.assertRaises(PermissionError):
+                install.save_backup(bytes(install.FLASH_SIZE), "fixture")
+            self.assertTrue(all(p.stat().st_size == 0 for p in Path(root).rglob("*.bin")))
 
 
 @unittest.skipUnless(find_spec("esptool"), "install requirements-build.txt for flash tests")
@@ -91,7 +110,8 @@ class FlashTests(unittest.TestCase):
         self.enterContext(patch("prism_bridge.check_port"))
         self.rom = self.enterContext(patch("esptool.targets.esp32c3.ESP32C3ROM"))
         self.serial = self.enterContext(patch("serial.Serial"))
-        self.ioctl = self.enterContext(patch("fcntl.ioctl"))
+        if not install.WINDOWS:
+            self.ioctl = self.enterContext(patch("fcntl.ioctl"))
         self.chip = self.rom.return_value
         self.chip.get_chip_id.return_value = 5
         self.chip.get_flash_encryption_enabled.return_value = False
@@ -134,16 +154,28 @@ class FlashTests(unittest.TestCase):
         install.flash("fixture", images=self.images, profile="prism50")
 
     def test_matching_layout_upgrades_app_only_after_verified_backup(self):
-        import termios
         self.upgrade()
         self.serial.assert_called_once_with("fixture", 115200, timeout=.5, exclusive=True)
         usb = self.serial.return_value.__enter__.return_value
-        self.ioctl.assert_called_once_with(usb.fileno.return_value, termios.TIOCEXCL)
+        if not install.WINDOWS:
+            import termios
+            self.ioctl.assert_called_once_with(usb.fileno.return_value, termios.TIOCEXCL)
         self.rom.assert_called_once_with(usb)
         self.assertEqual(self.events, [
             ("read", 0, install.FLASH_SIZE), ("verify", 0, install.FLASH_SIZE),
             ("write", 0x10000, 4096), ("verify", 0x10000, 4096), ("read", 0x10000, 4096)])
         self.assertEqual(self.flash[0x10000:0x11000], self.images[-1][1])
+        self.reset.assert_called_once_with(self.esp)
+
+    @patch("install.WINDOWS", True)
+    def test_windows_flash_uses_exclusive_com_handle_without_ioctl(self):
+        with patch("install.save_backup", side_effect=PermissionError), self.assertRaises(PermissionError):
+            install.flash("COM12", images=self.images, profile="prism50")
+        self.serial.assert_called_once_with("COM12", 115200, timeout=.5, exclusive=True)
+        self.chip.connect.assert_called_once_with("usb-reset")
+        if hasattr(self, "ioctl"):
+            self.ioctl.assert_not_called()
+        self.write.assert_not_called()
         self.reset.assert_called_once_with(self.esp)
 
     def test_declined_layout_change_keeps_backup_and_does_not_write(self):

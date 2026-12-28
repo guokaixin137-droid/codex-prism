@@ -8,6 +8,15 @@ from functools import lru_cache
 
 @lru_cache(maxsize=1)
 def system_language():
+    if sys.platform == "win32":
+        # The user's display language may differ from their regional formats.
+        import ctypes
+        try:
+            lang_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+            if lang_id:
+                return "zh" if lang_id & 0x3ff == 4 else "en"
+        except (AttributeError, OSError):
+            pass
     if sys.platform == "darwin":
         # Terminal's LANG may reflect regional formats, not the user's UI language.
         try:

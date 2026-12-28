@@ -10,6 +10,7 @@ import threading
 import time
 
 from prism_requests import RequestActivity
+from prism_local import codex_root, database
 from prism_slots import ChatSlots
 from prism_rollouts import Lifecycle, resolve_rollout, open_rollout
 
@@ -32,7 +33,7 @@ class PrismTasks:
     """
 
     def __init__(self, root=None, parent_id=None):
-        self.root = Path(root or os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser().resolve()
+        self.root = codex_root(root)
         self.db = self.root / "state_5.sqlite"
         self.roots = (self.root / "sessions", self.root / "archived_sessions")
         self.parent_id = parent_id or os.environ.get("CODEX_THREAD_ID")
@@ -43,6 +44,8 @@ class PrismTasks:
         self.chat_turns = {}
         if sys.platform == "darwin":
             cache = Path.home() / "Library/Caches/CodexPrism"
+        elif sys.platform == "win32":
+            cache = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local") / "CodexPrism/Slots"
         else:
             cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "codex-prism"
         if self.root != (Path.home() / ".codex").resolve():
@@ -54,11 +57,7 @@ class PrismTasks:
         self.lock = threading.Lock()
 
     def _rows(self, scope):
-        if self.db.is_symlink() or not self.db.is_file():
-            raise OSError("Codex thread index unavailable")
-        with contextlib.closing(sqlite3.connect(
-            self.db.as_uri() + "?mode=ro", uri=True, timeout=1
-        )) as db:
+        with contextlib.closing(database(self.db)) as db:
             db.execute("PRAGMA query_only = ON")
             columns = {r[1] for r in db.execute("PRAGMA table_info(threads)")}
             filters = []

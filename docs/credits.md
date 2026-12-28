@@ -17,6 +17,7 @@ Codex Prism 的项目代码和原创演示素材采用 MIT 许可。演示画面
 | Apple Silicon 交叉编译 | [Espressif 工具链](https://github.com/espressif/crosstool-NG) · [下载地址和校验值来源](https://github.com/espressif/esp-idf/blob/v4.4.8/tools/tools.json) |
 | 显示与总线 | [Adafruit ST7735 / ST7789](https://github.com/adafruit/Adafruit-ST7735-Library) · [Adafruit GFX](https://github.com/adafruit/Adafruit-GFX-Library) · [Adafruit BusIO](https://github.com/adafruit/Adafruit_BusIO) |
 | 串口与日志解压 | [pySerial](https://github.com/pyserial/pyserial) · [python-zstandard](https://github.com/indygreg/python-zstandard) |
+| Windows 系统接口与时区 | [pywin32](https://github.com/mhammond/pywin32) · [tzlocal](https://github.com/regebro/tzlocal) · [tzdata](https://github.com/python/tzdata) |
 
 直接依赖版本见 [运行依赖](../requirements.txt)、[构建依赖](../requirements-build.txt) 和 [PlatformIO 配置](../platformio.ini)。
 

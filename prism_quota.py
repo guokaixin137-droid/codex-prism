@@ -3,13 +3,13 @@ from contextlib import closing
 from datetime import datetime, timezone, timedelta
 import json
 import os
-from pathlib import Path
 import sqlite3
 import threading
 from typing import NamedTuple, Optional
 
 from prism_rollouts import resolve_rollout
 from prism_usage import timestamp
+from prism_local import codex_root, database, file_id
 
 
 def _normalize(observation, now):
@@ -102,14 +102,14 @@ def _latest(path, cutoff):
 
 def _cached_tail(path, old, cutoff):
     info = path.stat()
-    stamp = (info.st_ino, info.st_size, info.st_mtime_ns)
+    stamp = (file_id(info), info.st_size, info.st_mtime_ns)
     if (old and old.stamp == stamp and (old.future is None or cutoff < old.future)
             and all(not item or item[0] <= cutoff for item in (old.latest, old.weekly))):
         return old
     latest, weekly, future = _latest(path, cutoff)
     # An append can push the weekly observation out of the bounded tail.
     # Carry it forward only for the same growing or unchanged file.
-    if (old and old.weekly and old.stamp[0] == info.st_ino and info.st_size > TAIL_BYTES
+    if (old and old.weekly and old.stamp[0] == stamp[0] and info.st_size > TAIL_BYTES
             and (old.stamp == stamp or old.stamp[1] < info.st_size)
             and old.weekly[0] <= cutoff and (not weekly or old.weekly[0] > weekly[0])):
         weekly = old.weekly
@@ -118,7 +118,7 @@ def _cached_tail(path, old, cutoff):
 
 class PrismQuota:
     def __init__(self, root=None):
-        self.root = Path(root or os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser().resolve()
+        self.root = codex_root(root)
         self.roots = tuple(self.root / folder for folder in ("sessions", "archived_sessions"))
         self.cache = {}
         self.lock = threading.Lock()
@@ -132,9 +132,7 @@ class PrismQuota:
 
     def _snapshot(self, now):
         db = self.root / "state_5.sqlite"
-        if db.is_symlink() or not db.is_file():
-            raise OSError("Codex thread index unavailable")
-        with closing(sqlite3.connect(db.as_uri()+"?mode=ro", uri=True, timeout=1)) as con:
+        with closing(database(db)) as con:
             files = con.execute("SELECT rollout_path FROM threads WHERE rollout_path IS NOT NULL "
                                 "ORDER BY updated_at DESC LIMIT 32").fetchall()
         cache, best, weekly = {}, None, None

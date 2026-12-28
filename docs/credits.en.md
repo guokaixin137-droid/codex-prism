@@ -17,6 +17,7 @@ The installer or build tools fetch the components below. Each component retains 
 | Cross-compilation on Apple Silicon | [Espressif toolchain](https://github.com/espressif/crosstool-NG) · [Download URLs and checksums](https://github.com/espressif/esp-idf/blob/v4.4.8/tools/tools.json) |
 | Display and bus drivers | [Adafruit ST7735 / ST7789](https://github.com/adafruit/Adafruit-ST7735-Library) · [Adafruit GFX](https://github.com/adafruit/Adafruit-GFX-Library) · [Adafruit BusIO](https://github.com/adafruit/Adafruit_BusIO) |
 | Serial communication and log decompression | [pySerial](https://github.com/pyserial/pyserial) · [python-zstandard](https://github.com/indygreg/python-zstandard) |
+| Windows integration and time zones | [pywin32](https://github.com/mhammond/pywin32) · [tzlocal](https://github.com/regebro/tzlocal) · [tzdata](https://github.com/python/tzdata) |
 
 For direct dependency versions, see the [runtime requirements](../requirements.txt), [build requirements](../requirements-build.txt) and [PlatformIO configuration](../platformio.ini).
 

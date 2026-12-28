@@ -55,14 +55,19 @@ class TaskTests(unittest.TestCase):
     def test_home_relative_codex_directory_is_shared_by_collectors(self):
         from prism_tokens import PrismTokens
         from prism_quota import PrismQuota
-        with patch.dict("os.environ", HOME=str(self.root), CODEX_HOME="~/fixture"):
+        with patch.dict("os.environ", HOME=str(self.root), USERPROFILE=str(self.root), CODEX_HOME="~/fixture"):
             for reader in (PrismTasks, PrismTokens, PrismQuota):
                 self.assertEqual(reader().root, self.root.resolve() / "fixture")
 
     def test_symlinked_index_is_rejected(self):
         other = self.root / "other"
         other.mkdir()
-        (other / "state_5.sqlite").symlink_to(self.root / "state_5.sqlite")
+        try:
+            (other / "state_5.sqlite").symlink_to(self.root / "state_5.sqlite")
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                self.skipTest("Windows developer mode required to create symlinks")
+            raise
         self.assertFalse(PrismTasks(other).snapshot("chats")["ok"])
 
     def test_one_chat_stays_single_even_with_attached_and_untagged_agents(self):

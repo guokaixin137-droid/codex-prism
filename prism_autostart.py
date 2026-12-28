@@ -149,6 +149,9 @@ def _remove(path, data):
 
 
 def manage(operation, python, bridge, port=None):
+    if sys.platform == "win32":
+        from prism_windows_startup import manage_windows
+        return manage_windows(operation, python, bridge, port)
     path = config_path()
     existing = _existing(path)
     if sys.platform == "linux" and not shutil.which("systemctl"):

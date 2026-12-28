@@ -10,6 +10,7 @@
 [![ESP32-C3](https://img.shields.io/badge/ESP32--C3-4%20MB-67c8ff?style=flat-square)](docs/hardware.md)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-ffca72?style=flat-square)](docs/collector.md)
 [![USB](https://img.shields.io/badge/USB-local%20sync-bda5ff?style=flat-square)](docs/collector.md)
+[![Windows 10/11](https://img.shields.io/badge/Windows_10%2F11-preview-67c8ff?style=flat-square)](docs/install.md#windows)
 
 [下载双语演示](https://github.com/guokaixin137-droid/codex-prism/releases/latest/download/Codex-Prism-Demo.html)　·　[交给 Codex 安装](#交给-codex-安装)　·　[功能一览](#功能一览)　·　[成品屏对照](docs/boards.md)　·　[手动安装](#手动安装)
 
@@ -124,7 +125,20 @@ Codex Prism 是一台放在桌面的 Codex 状态显示器。电脑从本地日�
 
 ## 手动安装
 
-准备 macOS 或 Linux、Git、Python 3.11 以上（推荐 3.12）和 USB 数据线。Windows 可以打开离线演示，原生刷写、采集和自启尚未适配。首次预览或构建会联网安装依赖，Python 依赖放在项目的 `.venv`。
+准备 Windows 10/11 x64、macOS 或 Linux，Python 3.11 以上（推荐 3.12）和 USB 数据线。可使用 Git 或解压[源码包](https://github.com/guokaixin137-droid/codex-prism/archive/refs/heads/main.zip)。首次预览或构建会联网下载依赖，Python 包安装在项目的 `.venv`。
+
+**Windows · [PowerShell 安装说明](docs/install.md#windows)**
+
+```powershell
+git clone https://github.com/guokaixin137-droid/codex-prism.git
+Set-Location .\codex-prism
+.\install.ps1 doctor
+.\install.ps1 preview
+```
+
+按 Ctrl+C 退出。已有 P8 固件的棱镜直接运行 `.\install.ps1 sync`，无需重刷。Windows 版目前处于试用阶段，原生串口、刷写和登录自启仍待 Windows 实机验证。后续命令中的 `python3 install.py` 在 Windows 下换成 `.\install.ps1`。若系统限制脚本运行，可改用 `py -3.12 .\install.py`。
+
+**macOS / Linux**
 
 ```sh
 git clone https://github.com/guokaixin137-droid/codex-prism.git
@@ -156,7 +170,7 @@ python3 install.py autostart enable
 python3 install.py autostart status
 ```
 
-启用后立即在后台同步，以后随当前用户登录自动启动。未接设备时会等待。macOS 使用 LaunchAgent，Linux 需要 systemd 用户服务。服务只运行采集器。请保留项目和 `.venv` 的原路径，刷写、恢复或迁移前用 `python3 install.py autostart disable` 停用。[多设备与自启说明](docs/install.md#登录后自动同步)
+启用后立即在后台同步，以后随当前用户登录自动启动。未接设备时会等待。Windows 使用当前用户的任务计划程序，macOS 使用 LaunchAgent，Linux 需要 systemd 用户服务。服务只运行采集器。请保留项目和 `.venv` 的原路径，刷写、恢复或迁移前用 `python3 install.py autostart disable` 停用。[多设备与自启说明](docs/install.md#登录后自动同步)
 
 [详细安装步骤](docs/install.md) · [恢复同一设备的备份](docs/install.md#恢复备份) · [USB WAIT、NO DATA 和同步排障图](docs/install.md#常见问题)
 
@@ -178,7 +192,7 @@ flowchart LR
 - **换一块板或屏幕**　复制 [硬件配置](CodexPrism/Hardware.h) 与 [PlatformIO 环境](platformio.ini)，独立配置引脚、方向、传感器和总线时钟。更换芯片或屏幕控制器时还需适配驱动和安装器。
 - **换一套动效**　从 [板端绘制](CodexPrism/PrismArt.h)、[过渡动画](CodexPrism/HomeMotion.h) 和 [浏览器场景](prism_scene.js) 入手。
 - **换一个数据源**　参考 [电脑侧桥接](prism_bridge.py)、[板端解析](CodexPrism/StatusFrame.h) 和 [协议测试](test_prism_bridge.py)。
-- **本地验证**　装好 Python 依赖、Node.js 22 和 C++11 编译器后，运行 `sh tools/check.sh`。测试使用合成日志和内存画面，不刷写设备。用 `python3 tools/package_demo.py > Codex-Prism-Demo.html` 打包离线演示。
+- **本地验证**　Windows 装好 Python 和 Node.js 22 后运行 [`.\tools\check-windows.ps1`](tools/check-windows.ps1)，会构建两套固件、测试三页预览和模拟串口。macOS 和 Linux 装好 Python 依赖、Node.js 22 和 C++11 编译器后，运行 `sh tools/check.sh`。测试使用合成日志和内存画面，不刷写设备。用 `python3 tools/package_demo.py > Codex-Prism-Demo.html` 打包离线演示。
 
 欢迎提交新配置和适配经验。请说明芯片、屏幕、接线、传感器及实测范围，先移除真实聊天、用量、序列号和备份。
 
