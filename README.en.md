@@ -185,7 +185,9 @@ flowchart LR
 
 The included collector works without an API key or a separate dashboard. It opens the local Codex index and logs for reading, classifies activity and deduplicates usage on your computer. USB summaries omit chat titles, messages, raw IDs, commands and file paths.
 
-The device requests updates roughly every two seconds. Token totals refresh about every five seconds. After about 8.5 seconds without a valid frame, the display shows `USB WAIT`. The sync process retries automatically. See [data sources, local caches, privacy and protocol](docs/collector.en.md).
+The prism requests updates about every two seconds. Token totals refresh about every five seconds. The current animation continues through short interruptions. After 15 seconds without a valid update, all three tabs show the gently pulsing V2 idle animation with a soft amber dot at the bottom. At 60 seconds the dot becomes a small disconnected plug. You can still tap to select a tab while offline. Live data fades back into the selected tab when the connection returns.
+
+Sync retries automatically. Update the collector and restart sync to enable the [local sync log](docs/collector.en.md#sync-diagnostics). Older P8 firmware still syncs. To see the new offline animation, [update the firmware](docs/install.en.md#build-and-flash).
 
 ## Adapt it to your setup
 

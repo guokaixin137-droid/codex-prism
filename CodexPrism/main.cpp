@@ -8,7 +8,7 @@
 #include "Gravity.h"
 #include "StatusFrame.h"
 #include "HomeMotion.h"
-#include "TokenArt.h"
+#include "SyncDisplay.h"
 
 namespace {
 using prismboard::Board;
@@ -22,15 +22,15 @@ StatusFrame status;
 HomeEvents outcome;
 Gravity gravity;
 constexpr bool daylight=true;  // Fixed at the brightest preset, including after reboot.
-uint32_t lastFrame=0, lastSync=0, lastHello=0, frames=0;
+prismart::SyncDisplay connection;
+uint32_t lastFrame=0, lastHello=0, frames=0;
 uint8_t deviceId=0;
-bool sensorOK=false, synced=false, rotate180=Board::rotate180, mirror=Board::mirror;
+bool sensorOK=false, rotate180=Board::rotate180, mirror=Board::mirror;
 uint32_t noticeAt=0;
 const char *notice=nullptr;
 float leftAxis[3]={};
 bool hasAxis=false;
 uint32_t tapsPhysical=0;
-bool isOnline(uint32_t now){return synced&&now-lastSync<=8500;}
 
 bool readMotion(uint8_t reg,uint8_t* dst,size_t count){
   Wire.beginTransmission(Board::motionAddress);
@@ -68,7 +68,7 @@ void readTilt(uint32_t now) {
   int16_t counts[3];
   for(int i=0;i<3;++i)counts[i]=int16_t(raw[2*i]|(raw[2*i+1]<<8));
   int direction=gravity.sample(counts,hasAxis?leftAxis:nullptr,now,nav.recentImpact(now));
-  if(direction&&nav.page==Navigation::Home&&isOnline(now))
+  if(direction&&nav.page==Navigation::Home&&connection.online())
     nav.tilt(direction,strlen(status.actions),now);
 }
 
@@ -115,11 +115,11 @@ void controls(uint32_t now){
 }
 
 void report(uint32_t now){
-  bool online=isOnline(now);
+  bool online=connection.online();
   const char *mode=!online?"offline":status.count<0?"missing":
     status.count==0?"idle":status.count==1?"single":"multi";
   // Keep the legacy diagnostic keys. No tap waits for a second gesture.
-  Serial.printf("PRISM frames=%lu sensor=%02X ready=%u page=%u auto=0 taps=0 hits=%lu online=%u chats=%d home=%s week=%d reset=%s updated=%s token=%u today=%llu heap=%u mirror=%u rot=%u day=%u morph=%u changes=%lu proto=%u result=%c action=%c badge=%d wait=%d peers=%d vx=%d vy=%d level=%d light=MAX unread=%d focus=%d guided=0 pick=%d countdown=%d left=%d month=%d input=%lld output=%lld\n",
+  Serial.printf("PRISM frames=%lu sensor=%02X ready=%u page=%u auto=0 taps=0 hits=%lu online=%u chats=%d home=%s week=%d reset=%s updated=%s token=%u today=%llu heap=%u mirror=%u rot=%u day=%u morph=%u changes=%lu proto=%u result=%c action=%c badge=%d wait=%d peers=%d vx=%d vy=%d level=%d light=MAX unread=%d focus=%d guided=0 pick=%d countdown=%d left=%d month=%d input=%lld output=%lld link=%s age_ms=%lu\n",
    (unsigned long)frames,deviceId,sensorOK,nav.page,(unsigned long)tapsPhysical,
    online,status.count,mode,status.percent,status.reset,status.updated,online&&status.tokens.valid,
    (unsigned long long)(online&&status.tokens.valid?status.tokens.week[6]:0),ESP.getFreeHeap(),mirror,rotate180?180:0,daylight,
@@ -128,9 +128,10 @@ void report(uint32_t now){
    online&&status.layout()&&status.count>0?int(status.badges[0]):-1,
    int(online&&status.waiting),int(outcome.group>=0),int(100*gravity.x),int(100*gravity.y),int(gravity.calibrated()),
    online?status.unreadCount():0,nav.focus,browse.day,int(browse.countdown),
-   online?status.countdown(now-lastSync):-1,online?status.tokenMonth:0,
+   online?status.countdown(now-connection.lastSync):-1,online?status.tokenMonth:0,
    (long long)(online&&status.tokens.valid?status.tokens.inputs[6]:-1),
-   (long long)(online&&status.tokens.valid?status.tokens.outputs[6]:-1));
+   (long long)(online&&status.tokens.valid?status.tokens.outputs[6]:-1),
+   connection.name(),(unsigned long)(now-connection.lastSync));
 }
 void onLine(const char* line,uint32_t now){
   // Diagnostic events use the same recognizer as physical taps.
@@ -144,8 +145,8 @@ void onLine(const char* line,uint32_t now){
   if(!next.parse(line))return;
   int previousFocus=nav.focus;
   nav.focus=next.remapFocus(status,nav.focus);
-  outcome.accept(status,next,now,nav.page==Navigation::Home,isOnline(now),previousFocus,nav.focus);
-  status=next;lastSync=now;synced=true;
+  outcome.accept(status,next,now,nav.page==Navigation::Home,connection.online(),previousFocus,nav.focus);
+  status=next;connection.accept(now);
   Serial.println(status.p8?"P8 OK":status.p7?"P7 OK":status.p6?"P6 OK":status.p5?"P5 OK":status.p4?"P4 OK":status.p3?"P3 OK":"P2 OK");
 }
 void pumpUSB(uint32_t now){
@@ -206,11 +207,12 @@ void setup(){
 
 void loop(){
   uint32_t now=millis();
+  connection.tick(now);
   controls(now);pumpUSB(now);
   if(!pixels){delay(50);return;}
   if(now-lastFrame<40){delay(1);return;}
   lastFrame=now;
-  bool online=isOnline(now);
+  bool online=connection.online();
   prismart::art::Canvas c(pixels,now,now-nav.pageSince,daylight);
   gravity.tick(now);
   c.view(gravity.x,gravity.y);
@@ -221,28 +223,19 @@ void loop(){
   // The 2 s status poll must not restart the 16 s idle animation.
   static uint32_t idleSince=0;
   static bool wasIdle=false;
-  bool idle=online&&!peers&&!outcome.full&&status.count==0;
+  bool idle=!online||(!peers&&!outcome.full&&status.count==0);
   if(idle&&!wasIdle)idleSince=now;
   wasIdle=idle;
   c.idleTime=now-idleSince;
-  if(nav.page!=Navigation::Home)motion.reset();
-  switch(nav.page){
-    case Navigation::Quota:
-      c.quota(online?status.percent:-1,status.stale,status.reset,status.updated,
-              online&&browse.countdown?status.countdown(now-lastSync):-1);
-      break;
-    case Navigation::Planet:
-      prismart::tokenPlanet(c,status.tokens,online,browse.day,status.tokenMonth);
-      break;
-    default:
-      if(outcome.full&&!peers){
-        char mark[]={outcome.kind,0};
-        motion.draw(c,mark,1,true,-1);
-      }else{
-        motion.draw(c,status.actions,status.count,online,nav.focus,status.layout(),peers);
-        if(outcome.kind!='-'&&outcome.corner)c.resultBadge(outcome.kind,now-outcome.since);
-      }
-      break;
+  if(nav.page!=Navigation::Home){
+    motion.reset();
+    connection.panel(c,nav.page,status,browse);
+  }else if(outcome.full&&!peers){
+    char mark[]={outcome.kind,0};
+    motion.draw(c,mark,1,true,-1);
+  }else{
+    motion.draw(c,status.actions,status.count,online,nav.focus,status.layout(),peers);
+    if(outcome.kind!='-'&&outcome.corner)c.resultBadge(outcome.kind,now-outcome.since);
   }
   if(online&&status.waiting){
     int skip=nav.page==Navigation::Home?(nav.focus<0?0:nav.focus/8):-1;
@@ -251,6 +244,7 @@ void loop(){
     else if(target>=0||status.firstWait()<0)c.waitingLight();
   }
   c.navigation(nav.page);
+  connection.indicator(c);
   if(notice&&now-noticeAt<1600){
     c.box(0,0,240,25,0);c.label(notice,5,prismart::art::Ice,63);
   }else{

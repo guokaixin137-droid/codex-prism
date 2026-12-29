@@ -16,7 +16,8 @@ class HomeMotion {
     bool fixed;
     Key(const char *actions="",int count=0,bool online=false,int focus=-1,
         const uint8_t *badges=nullptr,const char *retiring=nullptr)
-      :total(online?count:-2),start(0),n(0),codes{},colors{},fixed(badges&&(total>1||retiring)) {
+      :total(online?count:0),start(0),n(0),codes{},colors{},fixed(online&&badges&&(total>1||retiring)) {
+      if(!online)return;
       if(retiring)memcpy(codes,retiring,8);
       if(total<=0)return;
       int length=int(strlen(actions));

@@ -89,9 +89,11 @@ The header checks for common pin conflicts, supported display dimensions and val
 | Hold for about 3 seconds and release | Switch between 0° and 180°. The device saves both rotation and mirroring settings. |
 | Hold for about 5 seconds and release | The screen shows `MAX LIGHT` and keeps the highest rendering brightness. |
 | Sensor missing or undetected | Button navigation still works. Motion parallax, taps and tilt selection are disabled. Here `ready=0` refers to the sensor. Check `online` for USB sync. |
-| `USB WAIT` appears | Check the data cable, serial port, collector and protocol acknowledgments. After 8.5 seconds without a valid update, the board stops showing stale status. |
+| An amber dot or plug appears at the bottom of the idle screen | The dot appears after 15 seconds without a valid update. The plug replaces it at 60 seconds. Check the USB data cable, serial port and [local sync log](collector.en.md#sync-diagnostics). [See display examples](install.en.md#troubleshooting). |
 
 Wait for startup to finish before holding the button to change orientation. For diagnostics, use a serial monitor at 115200 baud. Send `STATUS` followed by a newline to inspect `page`, `sensor`, `ready`, `mirror`, `rot` and `online`. The diagnostic line includes real usage figures. Remove personal data before sharing it.
+
+The `age_ms` field counts milliseconds since the last valid update, or since power-up before the first update. The `link` field shows the [sync state](../CodexPrism/SyncDisplay.h). The board starts in `boot` and reports `live` when it has received a valid update in the past 15 seconds. The `quiet` and `lost` states correspond to the amber dot and plug. Asking for `STATUS` leaves the timer running.
 
 ## Build dependencies
 

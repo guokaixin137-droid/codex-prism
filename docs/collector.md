@@ -61,6 +61,18 @@ Home 大约每两秒刷新。「暂停动画」只暂停动效，数据仍会更
 - [节点缓存](../prism_slots.py) 保存会话和轮次的摘要标识、位置、颜色及并行跟踪信息。Windows 默认位于 `%LOCALAPPDATA%\CodexPrism\Slots`，macOS 的 `~/Library/Caches/CodexPrism` 或 Linux 的 `$XDG_CACHE_HOME/codex-prism`（通常是 `~/.cache/codex-prism`）。自定义数据目录使用其下的 `.prism-cache`。Token 数值快照位于系统临时目录下的用户专属 `codex-prism-tokens-…` 子目录。
 - USB 仅发送下述摘要。用量、额度和任务数量本身仍可能敏感，只连接受信任的设备。反馈问题时请使用合成数据，移除诊断行中的真实数值。备份文件不属于采集器数据，另见 [备份与恢复](install.md#恢复备份)。
 
+## 同步异常日志
+
+看到[待机页的琥珀色小点或插头图标](install.md#常见问题)时，先在电脑上查看 `~/.codex-prism/logs/sync.jsonl`，Windows 路径为 `%USERPROFILE%\.codex-prism\logs\sync.jsonl`。[USB 采集器](../prism_diagnostics.py) 按需创建文件，每行一条 JSON 记录。正常同步时不会逐帧写日志。
+
+| 检查字段 | 如何判断 |
+| --- | --- |
+| `utc`、`event` | 按 UTC 时间对照断连时刻。`error` 表示通信异常，`gap` 表示某个步骤或应答间隔达 15 秒，`recovered` 表示异常后已重新收到应答 |
+| `stage`、`reason` | `discover` 或 `open` 失败时检查设备、端口占用和权限。`ready` 等待设备请求，`collect` 采集数据，`send` 发送摘要，`ack` 等待应答。`missed_ack` 表示下一次请求到来前未收到上一次应答 |
+| `failures`、`elapsed_ms`、`gap_ms` | 连续失败次数、当前步骤耗时、距离上次成功应答的时间。两项时间单位均为毫秒，首次应答前从同步启动时计算间隔 |
+
+连续出现同一阶段的相同错误时，每 60 秒最多记录一次。错误类型或阶段变化、确认恢复时立即记录。只保留当前文件和上一份 `sync.jsonl.1`，每份上限 256 KiB。日志仅保存在本机，不含聊天内容、串口名、设备序列号、路径、原始异常文本、报文、Token 用量或额度。日志写入失败不影响同步。
+
 ## 更换数据源或屏幕
 
 [电脑侧桥接](../prism_bridge.py) 与 [板端解析器](../CodexPrism/StatusFrame.h) 采用 115200 波特率、按行传输。板子约每两秒发出一次 `CODEXPRISM/8 READY`，采集器收到后发送一行 `P8` 摘要，板子解析成功后回复 `P8 OK`。旧协议协商仍保留。主机不会向未握手的设备发送用量。

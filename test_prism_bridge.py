@@ -33,6 +33,7 @@ def device(path, vendor=0x303a, product=0x1001):
 
 class BridgeTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("prism_bridge.SyncDiagnostics"))
         # Keep locale detection out of the ioreg and POSIX I/O mocks.
         self.enterContext(patch.dict(os.environ, CODEX_PRISM_LANG="en"))
 
@@ -496,6 +497,7 @@ class WindowsSerialTests(unittest.TestCase):
         return SimpleNamespace(device=name, vid=vid, pid=pid)
 
     def setUp(self):
+        self.enterContext(patch("prism_bridge.SyncDiagnostics"))
         self.ports = Mock(return_value=[self.port("COM12")])
         self.serial = Mock()
         self.enterContext(patch.dict("sys.modules", {

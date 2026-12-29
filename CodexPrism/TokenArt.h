@@ -175,13 +175,14 @@ inline void trend(Canvas &c,const TokenFrame &f,int pick=-1){
 
 inline void tokenPlanet(art::Canvas &c,const TokenFrame &f,bool online,int pick=-1,int month=0){
   using namespace art;
-  const bool available=online&&f.valid;
+  if(!online){home(c,"",0,false,-1);return;}
+  const bool available=f.valid;
   if(pick<0||pick>=7)pick=-1;
   const float zoom=c.zoom;
   c.zoom=1.f;
   planet::summary(c,available?&f:nullptr,pick,month);
   if(available)planet::trend(c,f,pick);
-  else c.label(!online?"USB WAIT":f.loading?"SYNCING":"NO DATA",171,Amber,54);
+  else c.label(f.loading?"SYNCING":"NO DATA",171,Amber,54);
   c.zoom=zoom;
 }
 } // namespace prismart

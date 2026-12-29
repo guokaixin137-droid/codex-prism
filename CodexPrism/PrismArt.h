@@ -657,12 +657,12 @@ struct Canvas {
 inline void home(art::Canvas &c,const char *actions,int total,bool online,int focus,
                  const uint8_t *badges=nullptr,const char *retiring=nullptr){
   using namespace art;
-  if(!online||total<0){
-    c.sphere(false);
-    c.label(online?"NO DATA":"USB WAIT",211,Violet);
-  }else if(!total&&!retiring){
+  if(!online||(!total&&!retiring)){
     c.idle();
     c.label("CODEX",211,Ice,48);
+  }else if(total<0){
+    c.sphere(false);
+    c.label("NO DATA",211,Violet);
   }else if(total==1&&!retiring){
     c.single(actions[0]);
   }else{

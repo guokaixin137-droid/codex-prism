@@ -68,11 +68,13 @@ static void panel(){
   tokenPlanet(c,f,true,-1,1);
   tokenPlanet(ref,f,true,6,1);
   assert(!memcmp(a,b,158*240*2));
-  Canvas offline(a,800,700),missing(b,800,700);
+  Canvas offline(a,800,700),idle(b,800,700);
   tokenPlanet(offline,f,false);
+  home(idle,"",0,true,-1);
+  assert(!memcmp(a,b,sizeof(b)));
+  Canvas missing(b,800,700);
   tokenPlanet(missing,TokenFrame(),true);
-  assert(!memcmp(a,b,141*240*2));
-  assert(memcmp(a+141*240,b+141*240,85*240*2));
+  assert(memcmp(a,b,sizeof(b)));
 }
 static void relief(){
   Canvas c(a,2500,700);

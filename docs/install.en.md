@@ -135,15 +135,25 @@ The installer checks the device fingerprint, file size and digest. After you typ
 
 ## Troubleshooting
 
-![Firmware screens showing USB WAIT, NO DATA, STALE on the weekly quota and SYNCING on the Token page](media/diagnostics.png)
+![From left to right, an amber dot on the idle screen, a disconnected plug, NO DATA, STALE on weekly quota and SYNCING on Token usage](media/diagnostics.png)
 
-From left to right, **USB WAIT** appears before the first valid sync frame or after a timeout. **NO DATA** means this tab has no usable data. **STALE** marks an older reading, and **SYNCING** means usage is loading. Dashes indicate missing values. A measured zero appears as a number.
+**The first two screens show the prism waiting for sync.** At power-up, the prism shows the gently pulsing V2 idle animation. It measures time from the last valid update, or from power-up before the first update.
+
+| Time without a valid update | Display |
+| --- | --- |
+| Under 15 seconds | The current scene keeps animating. |
+| 15 to under 60 seconds | The idle animation covers the current tab. A soft amber dot appears at the bottom. |
+| 60 seconds or more | The idle animation continues. A small disconnected plug replaces the dot. |
+
+The prism keeps your tab selection while offline. Tap to select a different tab and check the indicator at the bottom. Live data fades back into the selected tab when sync resumes. [Update older P8 firmware](#build-and-flash) to see these animations.
+
+**The last three screens show data availability.** `NO DATA` means the tab has no usable records. `STALE` marks an older reading, and `SYNCING` means usage is loading. Dashes indicate missing values. A measured zero appears as a number.
 
 | Symptom | What to check |
 | --- | --- |
 | Missing or busy port | Use a data cable, confirm native USB and close other collectors or serial tools. On Linux, check your user’s serial port permissions. |
 | Login sync fails or the process is stopped | Check `autostart status`, your login session, source path and `.venv`. Avoid protected folders on macOS. Check `systemctl --user` on Linux. If an unrelated job uses the same configuration path, leave it intact and use manual sync. |
-| Display stays on `USB WAIT` | Power alone cannot sync. The display enters this state about 8.5 seconds after disconnecting. Disable login sync and stop manual sync before checking the handshake with `sync --once`. If the port changed, restart manual sync or enable login sync with the new path. |
+| The amber dot or plug appears frequently | Power alone cannot sync. Check the [local sync log](collector.en.md#sync-diagnostics) first. For a separate handshake test, disable login sync and stop manual sync before running `sync --once`. Resume your usual sync mode afterward, using the new port if it changed. |
 | Text is mirrored or upside down | After startup, hold the button for about 1.5 seconds and release to toggle mirroring, or about 3 seconds to rotate. Avoid holding BOOT during startup. |
 | The button changes tabs, but taps or tilts have no effect | Check the [sensor requirements](hardware.en.md). The square display example disables motion sensing. |
 | Only the numbers are missing | Check [log compatibility and usage calculations](collector.en.md). Keep credentials and session files private. |

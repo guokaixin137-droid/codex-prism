@@ -71,6 +71,18 @@ The display shows the remaining percentage and reset time from the latest valid 
 - The [node cache](../prism_slots.py) stores hashed chat and turn identifiers, positions, colors and information about parallel chats. The default location is `%LOCALAPPDATA%\CodexPrism\Slots` on Windows, `~/Library/Caches/CodexPrism` on macOS or `$XDG_CACHE_HOME/codex-prism` on Linux, usually `~/.cache/codex-prism`. A custom data directory uses its own `.prism-cache` subdirectory. Numeric token snapshots live in a per-user `codex-prism-tokens-…` directory under the system temporary directory.
 - USB carries only the summary fields below. Usage, quota and task counts can still be sensitive. Connect only trusted devices. Use synthetic data in bug reports and remove real figures from diagnostic output. Firmware backups are separate from collector data. See [Restore a backup](install.en.md#restore-a-backup).
 
+## Sync diagnostics
+
+If you see the [amber dot or disconnected plug](install.en.md#troubleshooting), check `~/.codex-prism/logs/sync.jsonl` on your computer. On Windows, use `%USERPROFILE%\.codex-prism\logs\sync.jsonl`. The [USB collector](../prism_diagnostics.py) creates this file as needed and writes one JSON object per line. Routine updates leave no log entries.
+
+| Fields | What to look for |
+| --- | --- |
+| `utc`, `event` | Match the UTC timestamp to the interruption. `error` marks a communication issue, `gap` a step or acknowledgment interval lasting at least 15 seconds, and `recovered` the first successful acknowledgment after an error. |
+| `stage`, `reason` | For `discover` or `open` failures, check the device, port availability and permissions. The collector waits for a request (`ready`), gathers data (`collect`), sends a summary (`send`) and waits for confirmation (`ack`). A `missed_ack` means the next request arrived before confirmation of the last update. |
+| `failures`, `elapsed_ms`, `gap_ms` | Consecutive failures, time spent in the current step and time since the last successful acknowledgment. Times are in milliseconds. Before the first acknowledgment, the interval starts when sync starts. |
+
+The collector logs a repeated error at the same stage at most once every 60 seconds. A change in stage or error type and a confirmed recovery are logged immediately. It keeps the current file and one previous file, `sync.jsonl.1`, each up to 256 KiB. Logs stay local and exclude chats, port names, device serial numbers, paths, raw exceptions, packet contents, token counts and quota. Sync continues if logging fails.
+
 ## Adapting the data source or display
 
 The [host bridge](../prism_bridge.py) and [firmware parser](../CodexPrism/StatusFrame.h) exchange one line at a time at 115200 baud. About every two seconds, the board sends `CODEXPRISM/8 READY`. The collector responds with one `P8` summary line. After parsing it successfully, the board replies `P8 OK`. The bridge also recognizes earlier protocol versions. It waits for a recognized greeting before sending usage data.

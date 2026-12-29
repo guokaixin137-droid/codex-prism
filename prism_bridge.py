@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 
+from prism_diagnostics import LinkError, SyncDiagnostics
 from prism_local import local_time
 from prism_locale import tr
 from prism_quota import PrismQuota
@@ -311,9 +312,9 @@ def choose_port(ports, requested):
     if requested:
         ports.intersection_update([requested])
     if not ports:
-        raise ConnectionError(tr("未找到指定的 ESP32-C3 USB 串口", "No matching native ESP32-C3 USB port found"))
+        raise LinkError("no_device", tr("未找到指定的 ESP32-C3 USB 串口", "No matching native ESP32-C3 USB port found"))
     if len(ports) != 1:
-        raise ConnectionError(tr("找到多个 ESP 串口，请用 --port 指定棱镜", "Multiple ESP devices found. Select the prism with --port"))
+        raise LinkError("multiple_devices", tr("找到多个 ESP 串口，请用 --port 指定棱镜", "Multiple ESP devices found. Select the prism with --port"))
     return ports.pop()
 
 
@@ -321,14 +322,14 @@ def check_port(port):
     if sys.platform == "win32":
         # The Windows serial driver enforces exclusive access when opened.
         if not isinstance(port, str) or not _COM_PORT.fullmatch(port):
-            raise ConnectionError(tr("请输入 Windows 串口名，例如 COM12", "Use a Windows port name such as COM12"))
+            raise LinkError("invalid_port", tr("请输入 Windows 串口名，例如 COM12", "Use a Windows port name such as COM12"))
         return
     lsof = shutil.which("lsof")
     if lsof:
         aliases = [port.replace("/cu.", "/tty.")] if "/cu." in port else []
         busy = subprocess.run([lsof, "-t", port, *aliases], capture_output=True, timeout=5)
         if busy.stdout:
-            raise ConnectionError(tr("串口正在使用，请先停用自启或关闭其他串口程序", "Serial port in use. Disable login sync or close the other serial program first"))
+            raise LinkError("busy", tr("串口正在使用，请先停用自启或关闭其他串口程序", "Serial port in use. Disable login sync or close the other serial program first"))
 
 
 @contextmanager
@@ -340,8 +341,8 @@ def serial_port(port):
             # pySerial expands COM10+ to Win32 device paths internally.
             usb = Serial(port.upper(), 115200, timeout=0.1, write_timeout=1, exclusive=True)
         except OSError as exc:
-            raise ConnectionError(tr(f"无法打开 {port}，请检查连接并关闭占用串口的程序",
-                                     f"Cannot open {port}. Check the cable and close other serial programs")) from exc
+            raise LinkError("open_failed", tr(f"无法打开 {port}，请检查连接并关闭占用串口的程序",
+                                              f"Cannot open {port}. Check the cable and close other serial programs")) from exc
         try:
             yield usb
         finally:
@@ -384,7 +385,7 @@ def wait_line(fd, expected):
                 continue
         *lines, buf = (buf + chunk).split(b"\n")
         if any(b"CyberAquarium" in line for line in lines):
-            raise ConnectionError(tr("检测到鱼缸旧固件，未发送数据", "Legacy aquarium firmware detected. No data sent"))
+            raise LinkError("legacy", tr("检测到鱼缸旧固件，未发送数据", "Legacy aquarium firmware detected. No data sent"))
         for line in choices:
             if line in lines or line+b"\r" in lines:
                 return line
@@ -409,14 +410,18 @@ def send(fd, data):
 
 
 def run(port=None, once=False):
+    diagnostics = SyncDiagnostics()
     if sys.platform == "win32" and port is not None:
         # Reconnecting can find an unplugged board, never a malformed name.
         try:
+            diagnostics.start("open")
             check_port(port)
         except ConnectionError as exc:
+            diagnostics.failed(exc)
             print(exc, file=sys.stderr, flush=True)
             return 1
     previous = None
+    diagnostics.start("collect")
     feed = Feed()
     if os.environ.get("CODEX_PRISM_LOGIN") == "1":
         print(tr("登录同步已启动，等待棱镜接入。", "Login sync started. Waiting for the prism."), flush=True)
@@ -424,18 +429,24 @@ def run(port=None, once=False):
         print(tr("正在寻找 Codex 棱镜。保持窗口打开以同步，按 Control+C 停止。", "Looking for Codex Prism. Keep this window open to sync. Press Ctrl+C to stop."), flush=True)
     while True:
         try:
+            diagnostics.start("discover")
             device = discover(port)
+            diagnostics.start("open")
             with serial_port(device) as fd:
                 # Boards advertise newest first, then older versions. Never
                 # answer a lower compatibility line in the same poll.
+                diagnostics.start("ready")
                 ready = wait_line(fd, GREETINGS)
                 missed = 0
                 while True:
                     ack = REPLIES.get(ready, ACK)
+                    diagnostics.start("collect")
                     data = feed.read(p3=ready == READY3, p4=ready == READY4,
                                      p5=ready == READY5, p6=ready == READY6,
                                      p7=ready == READY7, p8=ready == READY8)
+                    diagnostics.start("send")
                     send(fd, data)
+                    diagnostics.start("ack")
                     if once:
                         print(data.decode("ascii").strip().split(" ", 7)[:7], flush=True)
                     if ack != ACK:
@@ -444,12 +455,14 @@ def run(port=None, once=False):
                             # event id, but always send the freshest state.
                             missed += 1
                             if missed >= 3:
-                                raise TimeoutError(tr("连续三次未收到 ", "Three consecutive polls without ") + ack.decode("ascii"))
+                                raise LinkError("missed_ack", tr("连续三次未收到 ", "Three consecutive polls without ") + ack.decode("ascii"))
+                            diagnostics.failed(LinkError("missed_ack", ""))
                             continue
                         missed = 0
                         feed.ack()
                     else:
                         wait_line(fd, ACK)
+                    diagnostics.acked()
                     if once:
                         print(ack.decode("ascii"), flush=True)
                         return 0
@@ -459,8 +472,10 @@ def run(port=None, once=False):
                     # Allow upgrades if the port first opened midway through
                     # a poll, without falling back until the next connection.
                     choices = GREETINGS[:GREETINGS.index(ready)+1] if ready in REPLIES else GREETINGS
+                    diagnostics.start("ready")
                     ready = wait_line(fd, choices)
         except (OSError, subprocess.SubprocessError) as exc:
+            diagnostics.failed(exc)
             feed.reset_link()
             reason = str(exc)
             if previous != reason:

@@ -172,7 +172,7 @@ python3 install.py autostart status
 
 启用后立即在后台同步，以后随当前用户登录自动启动。未接设备时会等待。Windows 使用当前用户的任务计划程序，macOS 使用 LaunchAgent，Linux 需要 systemd 用户服务。服务只运行采集器。请保留项目和 `.venv` 的原路径，刷写、恢复或迁移前用 `python3 install.py autostart disable` 停用。[多设备与自启说明](docs/install.md#登录后自动同步)
 
-[详细安装步骤](docs/install.md) · [恢复同一设备的备份](docs/install.md#恢复备份) · [USB WAIT、NO DATA 和同步排障图](docs/install.md#常见问题)
+[详细安装步骤](docs/install.md) · [恢复同一设备的备份](docs/install.md#恢复备份) · [连接图标与同步排障图](docs/install.md#常见问题)
 
 ## 本地采集器与隐私
 
@@ -185,7 +185,9 @@ flowchart LR
 
 采集器随仓库提供，无需 API Key 或额外仪表盘。电脑只读访问本地 Codex 索引和会话日志，在本机识别状态、去重和汇总。USB 摘要不含聊天标题、正文、原始 ID、命令或文件路径。
 
-板端约每两秒请求一次更新，Token 约每五秒更新一次。断开超过约 8.5 秒显示 `USB WAIT`，同步进程会自动尝试重连。详见 [采集器、缓存位置、隐私和协议](docs/collector.md)。
+棱镜约每两秒请求一次更新，Token 约每五秒刷新一次。短暂断连时原画面继续动。连续 15 秒没收到有效更新，三个页面都会显示 V2 呼吸待机动画，底部亮起淡琥珀色小点。到 60 秒，小点变为断开的插头图标。离线时仍可单敲选页，恢复连接后平滑显示所选页的实时数据。
+
+同步进程会自动重连。更新电脑端采集器并重启同步，即可使用[本地异常日志](docs/collector.md#同步异常日志)。旧版 P8 固件仍能同步，要看到新的断连动效，请[更新固件](docs/install.md#构建与刷写)。
 
 ## 自己动手适配
 
